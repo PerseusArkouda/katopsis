@@ -19,6 +19,46 @@ _NON_SOURCE_TOP_DIRS: frozenset[str] = frozenset(
     {"test", "tests", "__tests__", "spec", "specs", "docs", "doc", "examples", "scripts", "benchmarks"}
 )
 
+_NON_PROD_IMPORTER_DIRS: frozenset[str] = frozenset(
+    {"test", "tests", "__tests__", "spec", "specs", "e2e", "proof", "proofs", "benchmarks", "examples"}
+)
+
+_VERSIONED_FILE_RE = re.compile(r"^(.+?)[-_.]v(\d+)(\.[^./]+)$", re.IGNORECASE)
+
+
+def _is_non_prod_importer(rec: FileRecord) -> bool:
+    if rec.is_test:
+        return True
+    parts = rec.rel_path.lower().split("/")
+    if any(p in _NON_PROD_IMPORTER_DIRS for p in parts[:-1]):
+        return True
+    name = parts[-1]
+    stem = os.path.splitext(name)[0]
+    return stem.startswith("proof_") or stem.endswith("_proof")
+
+
+def _classify_versioned_siblings(files: list[FileRecord]) -> tuple[set[str], set[str]]:
+    """Return (latest_version_paths, superseded_version_paths) for versioned sibling families."""
+    groups: dict[tuple[str, str, str], list[tuple[int, str]]] = defaultdict(list)
+    for f in files:
+        parent = posixpath.dirname(f.rel_path)
+        name = posixpath.basename(f.rel_path)
+        m = _VERSIONED_FILE_RE.match(name)
+        if m:
+            stem, ver_str, ext = m.group(1).lower(), m.group(2), m.group(3).lower()
+            groups[(parent, stem, ext)].append((int(ver_str), f.rel_path))
+
+    latest_paths: set[str] = set()
+    superseded_paths: set[str] = set()
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        members.sort(key=lambda item: (-item[0], item[1]))
+        latest_paths.add(members[0][1])
+        for _, path in members[1:]:
+            superseded_paths.add(path)
+    return latest_paths, superseded_paths
+
 
 def _strip_jsonc_comments(text: str) -> str:
     """Remove // and /* */ comments outside JSON strings (safe for globs like @/* and **/*.ts)."""
@@ -442,16 +482,21 @@ def build_dependency_graph(
                 if edge not in edges_set:
                     edges_set.add(edge)
                     out_counts[f.rel_path] += 1
-                    in_counts[target] += 1
+                    if not _is_non_prod_importer(f):
+                        in_counts[target] += 1
 
     churn_map = dict(git.churn_hotspots)
     max_churn = max(churn_map.values(), default=1)
+    latest_versioned, superseded_versioned = _classify_versioned_siblings(files)
 
     for f in files:
         f.in_degree = in_counts[f.rel_path]
         f.out_degree = out_counts[f.rel_path]
         exported_count = sum(1 for s in f.symbols if s.exported)
         churn_bonus = (churn_map.get(f.rel_path, 0) / max_churn) * 2.0 if churn_map else 0.0
+        version_adj = (
+            1.5 if f.rel_path in latest_versioned else (-2.5 if f.rel_path in superseded_versioned else 0.0)
+        )
 
         score = (
             f.in_degree * 3.0
@@ -459,6 +504,7 @@ def build_dependency_graph(
             + min(exported_count, 15) * 0.35
             + len(f.routes) * 1.5
             + churn_bonus
+            + version_adj
             + (0.5 if f.role in {"core", "models", "routes"} else 0.0)
             - (3.5 if f.is_test else 0.0)
             - (1.5 if f.is_config or f.language == "Markdown" else 0.0)

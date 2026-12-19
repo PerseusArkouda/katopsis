@@ -1,12 +1,45 @@
 from __future__ import annotations
 
 import json
-from collections import Counter
+import posixpath
+import re
+from collections import Counter, defaultdict
 from typing import Any
 
 from katopsis import __version__
 from katopsis.budget import BudgetPlan, compute_budget_plan, estimate_tokens
 from katopsis.models import CodebaseMap, FileRecord
+
+_VERSIONED_SIBLING_RE = re.compile(r"^(.+?)[-_.]v(\d+)(\.[^./]+)$", re.IGNORECASE)
+
+
+def _collapse_versioned_symbol_files(
+    ranked_files: list[FileRecord],
+) -> tuple[list[FileRecord], dict[str, list[tuple[int, str]]]]:
+    """Collapse older versioned sibling files (e.g. pane-v7..v19) under the latest version."""
+    groups: dict[tuple[str, str, str], list[tuple[int, FileRecord]]] = defaultdict(list)
+    for f in ranked_files:
+        parent = posixpath.dirname(f.rel_path)
+        name = posixpath.basename(f.rel_path)
+        m = _VERSIONED_SIBLING_RE.match(name)
+        if m:
+            groups[(parent, m.group(1).lower(), m.group(3).lower())].append((int(m.group(2)), f))
+
+    superseded: set[str] = set()
+    collapsed_under: dict[str, list[tuple[int, str]]] = {}
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        members.sort(key=lambda item: (-item[0], item[1].rel_path))
+        latest_file = members[0][1]
+        older = [(ver, rec.rel_path) for ver, rec in members[1:]]
+        older.sort(key=lambda item: (item[0], item[1]))
+        collapsed_under[latest_file.rel_path] = older
+        for _, path in older:
+            superseded.add(path)
+
+    deduped = [f for f in ranked_files if f.rel_path not in superseded]
+    return deduped, collapsed_under
 
 
 def _build_tree_dict(files: list[FileRecord]) -> dict[str, Any]:
@@ -155,6 +188,15 @@ def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
     if cmap.stack.instruction_files:
         inst = ", ".join(f"`{p}`" for p in cmap.stack.instruction_files)
         snap_lines.append(f"- **Human Instructions (Authoritative — Read First):** {inst}")
+    if cmap.omitted_files:
+        shown_omitted = cmap.omitted_files[:12]
+        omitted_str = ", ".join(f"`{p}`" for p in shown_omitted)
+        extra_omitted = (
+            f" *(+{len(cmap.omitted_files) - len(shown_omitted)} more)*"
+            if len(cmap.omitted_files) > len(shown_omitted)
+            else ""
+        )
+        snap_lines.append(f"- **Filtered / Omitted Files:** {omitted_str}{extra_omitted}")
     sections.append("\n".join(snap_lines))
 
     # 2. Tech Stack, Workspaces & Commands
@@ -206,6 +248,8 @@ def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
     ]
     ranked_files.sort(key=lambda f: (-f.centrality, -f.in_degree, f.rel_path))
 
+    ranked_files, collapsed_versions = _collapse_versioned_symbol_files(ranked_files)
+
     if ranked_files:
         api_lines.append("- **Core Modules & Exported Symbols:**")
         shown_files = ranked_files[: plan.max_symbol_files]
@@ -215,7 +259,18 @@ def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
             shown_syms = prioritized[: plan.max_symbols_per_file]
             sig_list = "; ".join(f"`{s.signature}`" for s in shown_syms)
             extra = f" *(+{len(exported) - len(shown_syms)} more)*" if len(exported) > len(shown_syms) else ""
-            api_lines.append(f"  - **`{f.rel_path}`** ({f.loc} LOC): {sig_list}{extra}")
+            older = collapsed_versions.get(f.rel_path)
+            older_note = ""
+            if older:
+                if len(older) == 1:
+                    older_note = f" *(older version collapsed: `{posixpath.basename(older[0][1])}`)*"
+                else:
+                    first_name = posixpath.basename(older[0][1])
+                    last_name = posixpath.basename(older[-1][1])
+                    older_note = (
+                        f" *(older versions collapsed: `{first_name}`..`{last_name}`, {len(older)} files)*"
+                    )
+            api_lines.append(f"  - **`{f.rel_path}`** ({f.loc} LOC): {sig_list}{extra}{older_note}")
         if len(ranked_files) > len(shown_files):
             api_lines.append(
                 f"  - *(+{len(ranked_files) - len(shown_files)} lower-centrality modules omitted by budget)*"

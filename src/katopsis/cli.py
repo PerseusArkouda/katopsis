@@ -104,6 +104,43 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_update(args: argparse.Namespace) -> int:
+    import urllib.error
+
+    from katopsis.updater import DEFAULT_REPO, apply_pip_update, check_for_update
+
+    repo = args.repo or DEFAULT_REPO
+    try:
+        info = check_for_update(repo=repo)
+    except (urllib.error.URLError, TimeoutError, ValueError, TypeError, OSError) as exc:
+        print(f"Update check failed: {exc}", file=sys.stderr)
+        return 1
+
+    if not info.update_available:
+        print(f"katopsis v{info.current_version} is up to date.")
+        return 0
+
+    print(f"Update available: v{info.current_version} -> v{info.latest_version}")
+    print(f"Release notes: {info.release_url}")
+
+    if not args.apply:
+        if info.is_frozen:
+            print("Download the latest standalone binary from the release URL above.")
+        else:
+            print("Run 'katopsis update --apply' to upgrade automatically.")
+        return 0
+
+    try:
+        rc = apply_pip_update(repo=repo)
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    if rc == 0:
+        print(f"Successfully updated katopsis to v{info.latest_version}.")
+    return rc
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="katopsis",
@@ -131,6 +168,22 @@ def build_parser() -> argparse.ArgumentParser:
     ui_p.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
     ui_p.add_argument("--desktop", action="store_true", help="Launch in native desktop window (requires pywebview)")
     ui_p.set_defaults(func=_cmd_ui)
+
+    upd_p = sub.add_parser(
+        "update",
+        help="Opt-in check for a newer Katopsis release on GitHub (never runs during scans)",
+    )
+    upd_p.add_argument(
+        "--apply",
+        action="store_true",
+        help="Automatically run pip upgrade when a newer release is available",
+    )
+    upd_p.add_argument(
+        "--repo",
+        default="",
+        help="Override GitHub repository (owner/name)",
+    )
+    upd_p.set_defaults(func=_cmd_update)
 
     return parser
 

@@ -17,6 +17,7 @@ from katopsis import __version__
 from katopsis.budget import estimate_tokens
 from katopsis.engine import ScanConfig, scan_codebase
 from katopsis.renderer import render_json, render_markdown
+from katopsis.updater import check_for_update
 
 ALLOWED_SAVE_FILENAME = "AI_CODEBASE_MAP.md"
 
@@ -191,6 +192,18 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
                         "initial_path": str(resolved_initial),
                     }
                 )
+                return
+            if parsed.path == "/api/check-update":
+                if not self._authorize_api():
+                    return
+                try:
+                    info = check_for_update()
+                    self._send_json({"ok": True, **info.to_dict()})
+                except Exception as exc:  # noqa: BLE001
+                    self._send_json(
+                        {"ok": False, "error": f"Update check failed: {exc}"},
+                        status=HTTPStatus.BAD_GATEWAY,
+                    )
                 return
             self.send_error(HTTPStatus.NOT_FOUND)
 

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from katopsis.budget import compute_budget_plan
-from katopsis.discovery import discover_files
+from katopsis.discovery import discover_files_detailed
 from katopsis.extractors import extract_file
 from katopsis.git_info import collect_git_context
 from katopsis.graph import build_dependency_graph
@@ -30,7 +30,7 @@ def scan_codebase(config: ScanConfig) -> CodebaseMap:
         raise FileNotFoundError(f"Directory not found: {root}")
 
     # Stage 1: Discovery & Git context
-    discovered = discover_files(
+    discovered, omitted_files = discover_files_detailed(
         root,
         max_file_size=config.max_file_size,
         extra_ignores=config.extra_ignores,
@@ -77,4 +77,5 @@ def scan_codebase(config: ScanConfig) -> CodebaseMap:
         layer_edges=layer_edges,
         entrypoints=entrypoints,
         routes=routes,
+        omitted_files=omitted_files,
     )

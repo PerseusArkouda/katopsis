@@ -97,6 +97,7 @@ class CodebaseMap:
     layer_edges: list[tuple[str, str, int]] = field(default_factory=list)
     entrypoints: list[str] = field(default_factory=list)
     routes: list[RouteInfo] = field(default_factory=list)
+    omitted_files: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

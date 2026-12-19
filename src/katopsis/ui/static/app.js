@@ -323,6 +323,36 @@ async function init() {
 
   $("scan-btn").addEventListener("click", runScan);
 
+  $("update-btn").addEventListener("click", async () => {
+    const btn = $("update-btn");
+    const link = $("update-link");
+    btn.disabled = true;
+    setStatus("Checking GitHub for updates...");
+    try {
+      const res = await fetch("/api/check-update", { headers: apiHeaders() });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Update check failed");
+      }
+      if (data.update_available) {
+        link.href = data.release_url;
+        link.textContent = `Get v${data.latest_version}`;
+        link.hidden = false;
+        setStatus(
+          `Update available: v${data.current_version} -> v${data.latest_version}.`,
+          "ok"
+        );
+      } else {
+        link.hidden = true;
+        setStatus(`You are up to date (v${data.current_version}).`, "ok");
+      }
+    } catch (err) {
+      setStatus(err.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   $("prompt-btn").addEventListener("click", async () => {
     const promptText =
       "Here is the deterministic codebase map for my project. Use it as ground truth to understand the architecture, files, routes, and commands before answering my request:\n\n" +

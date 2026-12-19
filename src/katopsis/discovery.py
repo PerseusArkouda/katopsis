@@ -324,12 +324,12 @@ def _walk_fallback(root: Path) -> list[str]:
     return results
 
 
-def discover_files(
+def discover_files_detailed(
     root: Path,
     max_file_size: int = 512_000,
     extra_ignores: set[str] | None = None,
-) -> list[DiscoveredFile]:
-    """Deterministically discover relevant source/config files in a repository."""
+) -> tuple[list[DiscoveredFile], list[str]]:
+    """Deterministically discover source/config files and record filtered/omitted files."""
     root = root.resolve()
     raw_paths = _git_ls_files(root)
     if raw_paths is None:
@@ -337,6 +337,7 @@ def discover_files(
 
     extra = extra_ignores or set()
     discovered: list[DiscoveredFile] = []
+    omitted: list[str] = []
 
     for rel_path in sorted(set(raw_paths)):
         parts = rel_path.split("/")
@@ -344,8 +345,11 @@ def discover_files(
             continue
         name = parts[-1]
         if name in IGNORED_FILES or _is_minified(name):
+            if name != "AI_CODEBASE_MAP.md":
+                omitted.append(rel_path)
             continue
         if any(fnmatch.fnmatch(rel_path, pat) or fnmatch.fnmatch(name, pat) for pat in extra):
+            omitted.append(rel_path)
             continue
 
         ext = os.path.splitext(name)[1].lower()
@@ -360,6 +364,7 @@ def discover_files(
         except OSError:
             continue
         if size_bytes > max_file_size:
+            omitted.append(rel_path)
             continue
         is_bin, loc = _inspect_file(abs_path)
         if is_bin:
@@ -388,4 +393,18 @@ def discover_files(
             )
         )
 
+    return discovered, omitted
+
+
+def discover_files(
+    root: Path,
+    max_file_size: int = 512_000,
+    extra_ignores: set[str] | None = None,
+) -> list[DiscoveredFile]:
+    """Deterministically discover relevant source/config files in a repository."""
+    discovered, _ = discover_files_detailed(
+        root,
+        max_file_size=max_file_size,
+        extra_ignores=extra_ignores,
+    )
     return discovered

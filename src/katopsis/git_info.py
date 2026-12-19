@@ -76,7 +76,10 @@ def collect_git_context(
                 churn_counter[rel] += 1
 
     # Deterministic tie-breaking: count desc, then path asc
-    hotspots = sorted(churn_counter.items(), key=lambda kv: (-kv[1], kv[0]))[:top_churn]
+    hotspots = sorted(
+        ((p, c) for p, c in churn_counter.items() if c >= 2),
+        key=lambda kv: (-kv[1], kv[0]),
+    )[:top_churn]
 
     return GitContext(
         is_git_repo=True,

@@ -16,6 +16,12 @@
       </div>
     </div>
     <div class="actions">
+      <button id="update-btn" class="btn secondary" title="Check GitHub for a newer Katopsis release (opt-in)">
+        Check Updates
+      </button>
+      <a id="update-link" class="btn primary" hidden target="_blank" rel="noopener noreferrer">
+        Get Update
+      </a>
       <button id="prompt-btn" class="btn secondary" disabled title="Copy a ready-to-paste prompt with the map for ChatGPT, Claude, or Gemini">
         Copy AI Prompt
       </button>
@@ -223,7 +229,8 @@
 katopsis scan . --budget 6000    # Custom size budget
 katopsis check .                 # Verify map is up to date (CI)
 katopsis ui .                    # Launch this visual UI
-katopsis ui . --desktop          # Open as native desktop app</pre>
+katopsis ui . --desktop          # Open as native desktop app
+katopsis update                  # Opt-in check for newer releases</pre>
           </article>
         </div>
       </div>
