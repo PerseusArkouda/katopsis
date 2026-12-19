@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 import PyInstaller.__main__
@@ -23,6 +24,9 @@ def main() -> None:
         "--collect-submodules=katopsis",
         "--copy-metadata=katopsis",
     ]
+    icon_ico = static_src / "katopsis.ico"
+    if sys.platform == "win32" and icon_ico.is_file():
+        args.append(f"--icon={icon_ico}")
     PyInstaller.__main__.run(args)
 
 

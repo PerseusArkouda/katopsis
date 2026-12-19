@@ -180,6 +180,9 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
             if parsed.path in {"/", "/index.html"}:
                 self._serve_static("index.html", inject_token=True)
                 return
+            if parsed.path == "/favicon.ico":
+                self._serve_static("katopsis.ico")
+                return
             if parsed.path.startswith("/static/"):
                 self._serve_static(parsed.path[len("/static/") :])
                 return
