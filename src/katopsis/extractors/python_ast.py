@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Iterator
 
 from katopsis.extractors.base import BaseExtractor, ExtractionResult
 from katopsis.models import RouteInfo, SymbolInfo
@@ -8,6 +9,20 @@ from katopsis.models import RouteInfo, SymbolInfo
 HTTP_METHODS: frozenset[str] = frozenset(
     {"get", "post", "put", "patch", "delete", "options", "head", "route", "api_route", "websocket"}
 )
+
+
+def _walk_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    """Walk statements (including nested functions/try/if/match) without descending into expressions."""
+    for stmt in body:
+        yield stmt
+        for attr in ("body", "orelse", "finalbody"):
+            child = getattr(stmt, attr, None)
+            if isinstance(child, list):
+                yield from _walk_statements(child)
+        for handler in getattr(stmt, "handlers", None) or []:
+            yield from _walk_statements(handler.body)
+        for case in getattr(stmt, "cases", None) or []:
+            yield from _walk_statements(case.body)
 
 
 def _unparse_safe(node: ast.AST | None) -> str:
@@ -136,7 +151,7 @@ class PythonAstExtractor(BaseExtractor):
     def extract(self, content: str, rel_path: str, language: str) -> ExtractionResult:
         try:
             tree = ast.parse(content, filename=rel_path)
-        except SyntaxError:
+        except (SyntaxError, RecursionError, MemoryError, ValueError):
             return ExtractionResult()
 
         dunder_all = _extract_dunder_all(tree)
@@ -149,19 +164,30 @@ class PythonAstExtractor(BaseExtractor):
                 return name in dunder_all
             return not name.startswith("_")
 
-        for node in tree.body:
-            if isinstance(node, ast.Import):
-                for alias in node.names:
+        # Extract both module-level and lazy/conditional imports via statement walk
+        for stmt in _walk_statements(tree.body):
+            if isinstance(stmt, ast.Import):
+                for alias in stmt.names:
                     imports.add(alias.name)
-            elif isinstance(node, ast.ImportFrom):
-                prefix = "." * node.level
-                mod = node.module or ""
+            elif isinstance(stmt, ast.ImportFrom):
+                prefix = "." * stmt.level
+                mod = stmt.module or ""
                 if mod:
-                    imports.add(f"{prefix}{mod}")
+                    if not stmt.names:
+                        imports.add(f"{prefix}{mod}")
+                    else:
+                        for alias in stmt.names:
+                            if alias.name == "*":
+                                imports.add(f"{prefix}{mod}")
+                            else:
+                                imports.add(f"{prefix}{mod}.{alias.name}")
                 else:
-                    for alias in node.names:
-                        imports.add(f"{prefix}{alias.name}")
-            elif isinstance(node, ast.ClassDef):
+                    for alias in stmt.names:
+                        if alias.name != "*":
+                            imports.add(f"{prefix}{alias.name}")
+
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef):
                 bases = [_unparse_safe(b) for b in node.bases]
                 bases_str = f"({', '.join(b for b in bases if b)})" if bases else ""
                 pub_methods = [

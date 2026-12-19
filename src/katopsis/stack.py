@@ -19,10 +19,15 @@ except ImportError:  # pragma: no cover - Python 3.10 fallback
 INSTRUCTION_FILES: tuple[str, ...] = (
     "AGENTS.md",
     "CLAUDE.md",
+    "GEMINI.md",
     ".cursorrules",
     ".windsurfrules",
     ".github/copilot-instructions.md",
+    "CONVENTIONS.md",
+    "ARCHITECTURE.md",
     "CONTRIBUTING.md",
+    "DEVELOPMENT.md",
+    "CODING_STANDARDS.md",
     "README.md",
 )
 
@@ -292,6 +297,66 @@ def _parse_pom_xml(path: Path, frameworks: set[str], commands: dict[str, str]) -
         return
 
 
+_CI_CMD_RE = re.compile(
+    r"^(?:"
+    r"(?:python3?|py)\s+(?:-(?!m\b)[A-Za-z0-9_]+(?:\s+[^-\s]+)?\s+)*-m\s+(?:pytest|unittest|ruff|mypy|flake8)\b"
+    r"|pytest\b"
+    r"|ruff\s+check\b"
+    r"|mypy\b"
+    r"|npm\s+(?:test|run\s+(?:test|lint|build|typecheck))\b"
+    r"|pnpm\s+(?:test|run\s+(?:test|lint|build|typecheck))\b"
+    r"|yarn\s+(?:test|lint|build|typecheck)\b"
+    r"|cargo\s+(?:test|clippy|build)\b"
+    r"|go\s+(?:test|vet|build)\b"
+    r"|dotnet\s+(?:test|build)\b"
+    r"|mvn\s+test\b"
+    r")"
+)
+
+
+def _parse_github_workflow(path: Path, commands: dict[str, str]) -> None:
+    """Extract verified test/lint/build commands from GitHub Actions workflow files."""
+    raw = _read_text(path)
+    if not raw:
+        return
+    candidates: list[str] = []
+    lines = raw.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        m = re.match(r"^(\s*)(?:-\s+)?run\s*:\s*(.*)$", line)
+        if m:
+            base_indent = len(m.group(1))
+            rest = m.group(2).strip()
+            if rest in {"|", "|-", "|+", ">", ">-", ">+"}:
+                i += 1
+                while i < len(lines):
+                    sub = lines[i]
+                    if sub.strip() and (len(sub) - len(sub.lstrip(" "))) <= base_indent:
+                        break
+                    candidates.append(sub.strip())
+                    i += 1
+                continue
+            if rest:
+                candidates.append(rest)
+        i += 1
+
+    added = 0
+    for cand in candidates:
+        if added >= 5 or "${{" in cand:
+            continue
+        cleaned = cand.split(" #", 1)[0].strip()
+        if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {"'", '"'}:
+            cleaned = cleaned[1:-1].strip()
+        for part in re.split(r"\s*(?:&&|\|\||;)\s*", cleaned):
+            cmd = part.strip()
+            if cmd and len(cmd) <= 120 and _CI_CMD_RE.match(cmd):
+                commands.setdefault(cmd, f"CI workflow ({path.name})")
+                added += 1
+                if added >= 5:
+                    break
+
+
 def detect_stack(root: Path, files: list[DiscoveredFile]) -> StackInfo:
     """Detect languages, frameworks, workspaces, verified commands, and human instruction files."""
     root = root.resolve()
@@ -344,6 +409,14 @@ def detect_stack(root: Path, files: list[DiscoveredFile]) -> StackInfo:
             elif name.endswith(".csproj") and depth <= 1:
                 frameworks.add(".NET")
                 commands.setdefault("dotnet test", "Run .NET tests")
+        elif f.rel_path.startswith(".github/workflows/") and name.endswith((".yml", ".yaml")):
+            _parse_github_workflow(Path(f.abs_path), commands)
+        elif name in {"pytest.ini", "tox.ini"} and f.rel_path.count("/") <= 1 or (
+            name == "setup.cfg"
+            and f.rel_path.count("/") <= 1
+            and "[tool:pytest]" in _read_text(Path(f.abs_path))
+        ):
+            commands.setdefault("pytest", "Run Python test suite")
 
     total_code_loc = sum(lang_loc.values()) or 1
     languages = [

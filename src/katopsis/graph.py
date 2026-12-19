@@ -15,6 +15,10 @@ _STRIP_EXTS: tuple[str, ...] = (
     ".go", ".rs", ".java", ".kt", ".cs", ".php", ".rb", ".dart", ".c", ".cpp", ".h", ".hpp",
 )
 
+_NON_SOURCE_TOP_DIRS: frozenset[str] = frozenset(
+    {"test", "tests", "__tests__", "spec", "specs", "docs", "doc", "examples", "scripts", "benchmarks"}
+)
+
 
 def _strip_jsonc_comments(text: str) -> str:
     """Remove // and /* */ comments outside JSON strings (safe for globs like @/* and **/*.ts)."""
@@ -202,10 +206,18 @@ def _strip_ext(rel_path: str) -> str:
     return rel_path
 
 
-def _build_lookup_index(files: list[FileRecord]) -> tuple[set[str], dict[str, list[str]]]:
-    """Map normalized module/path keys to repository file paths."""
+def _build_lookup_index(
+    files: list[FileRecord],
+) -> tuple[set[str], dict[str, list[str]], dict[str, list[str]]]:
+    """Map normalized module/path keys to repository file paths.
+
+    Returns (exact_set, primary_index, fallback_root_index).
+    fallback_root_index strips custom top-level Python source directories (e.g. metis_toolbox/)
+    so external folders like tests/ can resolve imports without polluting primary matches.
+    """
     exact_set = {f.rel_path for f in files}
     index: dict[str, list[str]] = defaultdict(list)
+    fallback_index: dict[str, list[str]] = defaultdict(list)
 
     for f in files:
         stem = _strip_ext(f.rel_path)
@@ -217,7 +229,7 @@ def _build_lookup_index(files: list[FileRecord]) -> tuple[set[str], dict[str, li
         if base in {"__init__.py", "index.ts", "index.tsx", "index.js", "index.jsx", "mod.rs"} and parent:
             keys.add(parent)
 
-        # Support src/ or lib/ prefixes and dotted Python/Java/C# module names
+        # Support src/, lib/, app/ prefixes and dotted Python/Java/C# module names
         variants = list(keys)
         for k in variants:
             for prefix in ("src/", "lib/", "app/"):
@@ -229,10 +241,49 @@ def _build_lookup_index(files: list[FileRecord]) -> tuple[set[str], dict[str, li
         for k in keys:
             index[k].append(f.rel_path)
 
+        # Secondary fallback: strip custom depth-1 Python source roots (e.g. metis_toolbox/)
+        if f.language == "Python" and not f.is_test and "/" in f.rel_path:
+            top = f.rel_path.split("/", 1)[0]
+            if top not in {"src", "lib", "app"} and top.lower() not in _NON_SOURCE_TOP_DIRS:
+                sub_keys: set[str] = set()
+                prefix = f"{top}/"
+                for k in variants:
+                    if k.startswith(prefix):
+                        sub = k[len(prefix) :]
+                        if sub:
+                            sub_keys.add(sub)
+                            sub_keys.add(sub.replace("/", "."))
+                for sk in sub_keys:
+                    fallback_index[sk].append(f.rel_path)
+
     for paths in index.values():
         paths.sort()
+    for paths in fallback_index.values():
+        paths.sort()
 
-    return exact_set, index
+    return exact_set, index, fallback_index
+
+
+def _first_other(matches: list[str] | None, source_path: str) -> str | None:
+    if not matches:
+        return None
+    for m in matches:
+        if m != source_path:
+            return m
+    return None
+
+
+def _ancestor_dirs(source_dir: str) -> list[str]:
+    """Return non-empty ancestor directories from nearest to top-level."""
+    dirs: list[str] = []
+    cur = source_dir
+    while cur and cur != ".":
+        dirs.append(cur)
+        parent = posixpath.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    return dirs
 
 
 def _resolve_import(
@@ -242,6 +293,7 @@ def _resolve_import(
     index: dict[str, list[str]],
     base_url: str = "",
     aliases: list[tuple[str, list[str]]] | None = None,
+    fallback_index: dict[str, list[str]] | None = None,
 ) -> str | None:
     """Resolve an import string to an internal repository file path if possible."""
     imp = raw_import.strip()
@@ -250,16 +302,14 @@ def _resolve_import(
 
     source_dir = posixpath.dirname(source_path)
 
-    # 0. TS/JS path aliases from tsconfig.json / jsconfig.json (e.g. @/lib/foo)
+    # 0. TS/JS/PHP/Dart path aliases
     if aliases:
         for expanded in _expand_alias(imp, base_url, aliases):
             if expanded in exact_set and expanded != source_path:
                 return expanded
-            matches = index.get(_strip_ext(expanded))
-            if matches:
-                for m in matches:
-                    if m != source_path:
-                        return m
+            hit = _first_other(index.get(_strip_ext(expanded)), source_path)
+            if hit:
+                return hit
 
     # 1. JS/TS/C/Dart relative path imports: ./foo, ../bar
     if imp.startswith(("./", "../")):
@@ -272,7 +322,7 @@ def _resolve_import(
             return candidates[0]
         return None
 
-    # 2. Python relative imports: .models, ..utils.helpers
+    # 2. Python relative imports: .models, ..utils.helpers, .models.Symbol
     if imp.startswith("."):
         dots = len(imp) - len(imp.lstrip("."))
         rest = imp[dots:].replace(".", "/")
@@ -280,37 +330,61 @@ def _resolve_import(
         for _ in range(dots - 1):
             base_dir = posixpath.dirname(base_dir)
         target = posixpath.normpath(posixpath.join(base_dir, rest)) if rest else base_dir
-        candidates = index.get(target)
-        if candidates:
-            return candidates[0]
+        hit = _first_other(index.get(target), source_path)
+        if hit:
+            return hit
+        if "/" in rest:
+            parent_target = posixpath.dirname(target)
+            hit = _first_other(index.get(parent_target), source_path)
+            if hit:
+                return hit
         return None
 
-    # 3. Direct or dotted internal module match (Python, Java, C#, PHP, Rust, Go)
+    # 2.5 Ancestor-scoped resolution (handles custom source roots like metis_toolbox/ natively)
     normalized = imp.replace("::", "/").replace("\\", "/")
+    slash_mod = normalized.replace(".", "/") if "/" not in normalized else _strip_ext(normalized)
+    parent_slash = slash_mod.rsplit("/", 1)[0] if "/" in slash_mod else ""
+    if source_dir:
+        for anc in _ancestor_dirs(source_dir):
+            hit = _first_other(index.get(f"{anc}/{slash_mod}"), source_path)
+            if hit:
+                return hit
+            if parent_slash:
+                hit = _first_other(index.get(f"{anc}/{parent_slash}"), source_path)
+                if hit:
+                    return hit
+
+    # 3. Direct or dotted internal module match (Python, Java, C#, PHP, Rust, Go)
     for candidate_key in (imp, normalized, _strip_ext(normalized)):
-        matches = index.get(candidate_key)
-        if matches:
-            for m in matches:
-                if m != source_path:
-                    return m
+        hit = _first_other(index.get(candidate_key), source_path)
+        if hit:
+            return hit
 
     # 4. Prefix match for Python/Rust "from pkg.mod import Symbol" or crate::foo::Bar
     if "." in imp:
         parent_mod = imp.rsplit(".", 1)[0]
-        matches = index.get(parent_mod)
-        if matches:
-            for m in matches:
-                if m != source_path:
-                    return m
+        hit = _first_other(index.get(parent_mod), source_path)
+        if hit:
+            return hit
     if "::" in imp:
         parts = [p for p in imp.split("::") if p not in {"crate", "self", "super"}]
         if parts:
             key = "/".join(parts)
-            matches = index.get(key) or index.get("/".join(parts[:-1]))
-            if matches:
-                for m in matches:
-                    if m != source_path:
-                        return m
+            hit = _first_other(index.get(key) or index.get("/".join(parts[:-1])), source_path)
+            if hit:
+                return hit
+
+    # 5. Secondary fallback for custom top-level Python roots (e.g. tests/ -> metis_toolbox/)
+    if fallback_index:
+        for candidate_key in (imp, slash_mod):
+            hit = _first_other(fallback_index.get(candidate_key), source_path)
+            if hit:
+                return hit
+        if "." in imp:
+            parent_mod = imp.rsplit(".", 1)[0]
+            hit = _first_other(fallback_index.get(parent_mod), source_path)
+            if hit:
+                return hit
 
     return None
 
@@ -339,7 +413,7 @@ def build_dependency_graph(
     root: Path | None = None,
 ) -> tuple[list[tuple[str, str]], list[str], list[tuple[str, str, int]]]:
     """Build internal dependency edges, score centrality, and compute hub files & layer flow."""
-    exact_set, index = _build_lookup_index(files)
+    exact_set, index, fallback_index = _build_lookup_index(files)
     base_url, ts_aliases = _load_ts_path_aliases(root)
     php_aliases = _load_php_psr4_aliases(root)
     dart_aliases = _load_dart_package_aliases(root)
@@ -351,7 +425,13 @@ def build_dependency_graph(
     for f in files:
         for imp in f.imports:
             target = _resolve_import(
-                f.rel_path, imp, exact_set, index, base_url=base_url, aliases=aliases
+                f.rel_path,
+                imp,
+                exact_set,
+                index,
+                base_url=base_url,
+                aliases=aliases,
+                fallback_index=fallback_index,
             )
             if target and target != f.rel_path:
                 edge = (f.rel_path, target)

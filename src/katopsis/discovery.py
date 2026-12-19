@@ -194,15 +194,20 @@ def _is_minified(name: str) -> bool:
     return name.lower().endswith((".min.js", ".min.css", ".bundle.js", ".map"))
 
 
+_DOC_EXTENSIONS: frozenset[str] = frozenset({".md", ".mdx", ".rst", ".txt", ".adoc"})
+
+
 def _is_test_path(rel_path: str) -> bool:
     lower = rel_path.lower()
     parts = lower.split("/")
     name = parts[-1]
+    if os.path.splitext(name)[1] in _DOC_EXTENSIONS:
+        return False
     if any(p in {"test", "tests", "__tests__", "spec", "specs", "e2e"} for p in parts[:-1]):
         return True
     return (
         name.startswith("test_")
-        or name.endswith(("_test.py", "_test.go", "Test.java", "Tests.cs"))
+        or name.endswith(("_test.py", "_test.go", "test.java", "tests.cs"))
         or ".test." in name
         or ".spec." in name
     )
