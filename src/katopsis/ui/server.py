@@ -20,6 +20,17 @@ from katopsis.renderer import render_json, render_markdown
 
 ALLOWED_SAVE_FILENAME = "AI_CODEBASE_MAP.md"
 
+_STATIC_MIME_TYPES: dict[str, str] = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".mjs": "application/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+}
+
 
 def _resolve_static_dir() -> Path:
     meipass = getattr(sys, "_MEIPASS", None)
@@ -138,7 +149,10 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
             if not target.is_file() or target.parent != STATIC_DIR.resolve():
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
-            mime, _ = mimetypes.guess_type(str(target))
+            content_type = _STATIC_MIME_TYPES.get(target.suffix.lower())
+            if content_type is None:
+                mime, _ = mimetypes.guess_type(str(target))
+                content_type = mime or "application/octet-stream"
             if inject_token:
                 html = target.read_text(encoding="utf-8")
                 meta_tag = f'  <meta name="katopsis-token" content="{session_token}" />\n</head>'
@@ -147,7 +161,7 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
             else:
                 data = target.read_bytes()
             self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", f"{mime or 'application/octet-stream'}; charset=utf-8")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")

@@ -90,3 +90,26 @@ def test_v021_self_import_venv_ci_and_java_suffix(tmp_path: Path) -> None:
     ]
     assert len(ci_matches) == 1
     assert "dir: metis_toolbox" in ci_matches[0][1]
+
+
+def test_v022_ui_static_js_and_css_mime_types(tmp_path: Path) -> None:
+    import threading
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    from katopsis.ui.server import _make_handler
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(tmp_path))
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/static/app.js", timeout=5) as resp:
+            assert resp.status == 200
+            assert resp.headers.get("Content-Type", "").startswith("application/javascript")
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/static/styles.css", timeout=5) as resp:
+            assert resp.status == 200
+            assert resp.headers.get("Content-Type", "").startswith("text/css")
+    finally:
+        server.shutdown()
+        server.server_close()
