@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Katopsis — Codebase Context Mapper</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">◈</span>
+      <div>
+        <h1>Katopsis</h1>
+        <span id="version-badge" class="muted">v0.1.0</span>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="prompt-btn" class="btn secondary" disabled title="Copy a ready-to-paste prompt with the map for ChatGPT, Claude, or Gemini">
+        Copy AI Prompt
+      </button>
+      <button id="copy-btn" class="btn secondary" disabled title="Copy raw AI_CODEBASE_MAP.md">
+        Copy Markdown
+      </button>
+      <button id="save-btn" class="btn primary" disabled title="Save AI_CODEBASE_MAP.md inside the project folder">
+        Save AI_CODEBASE_MAP.md
+      </button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>1. Choose Project</h2>
+        <p class="helper">Pick any code folder on your computer. Everything runs 100% locally — your code never leaves your machine.</p>
+
+        <label class="field">
+          <span>Project Folder</span>
+          <div class="path-row">
+            <input id="path-input" type="text" placeholder="C:\path\to\project" />
+            <button id="browse-btn" class="btn secondary" title="Open folder picker">Browse</button>
+          </div>
+        </label>
+
+        <div id="recent-wrap" class="recent-wrap" hidden>
+          <span class="mini-label">Recent Projects</span>
+          <div id="recent-list" class="chips"></div>
+        </div>
+
+        <div class="field">
+          <span>Detail Level (Size Budget: <strong id="budget-val">10,000</strong> tokens)</span>
+          <div class="presets" role="group" aria-label="Detail level presets">
+            <button type="button" class="preset" data-budget="4000">Compact</button>
+            <button type="button" class="preset active" data-budget="10000">Balanced</button>
+            <button type="button" class="preset" data-budget="20000">Detailed</button>
+          </div>
+          <input id="budget-input" type="range" min="2000" max="30000" step="1000" value="10000" />
+          <span class="hint">Controls how much detail to include so your AI assistant stays fast and focused.</span>
+        </div>
+
+        <details class="advanced">
+          <summary>Advanced Options</summary>
+          <div class="advanced-body">
+            <label class="field">
+              <span>Skip Extra Files or Folders</span>
+              <input id="ignores-input" type="text" placeholder="e.g. *.generated.ts, legacy/*" />
+              <span class="hint">Comma-separated patterns to exclude from the map.</span>
+            </label>
+
+            <label class="checkbox-row">
+              <input id="git-input" type="checkbox" checked />
+              <span>Include recent Git history &amp; uncommitted changes</span>
+            </label>
+          </div>
+        </details>
+
+        <button id="scan-btn" class="btn primary full">Scan Project</button>
+        <div id="status-msg" class="status"></div>
+      </section>
+
+      <section class="panel" id="summary-panel" hidden>
+        <h2>Project Snapshot</h2>
+        <div class="kpi-grid">
+          <div class="kpi"><span class="kpi-label">Files Scanned</span><strong id="kpi-files">-</strong></div>
+          <div class="kpi"><span class="kpi-label">Lines of Code</span><strong id="kpi-loc">-</strong></div>
+          <div class="kpi"><span class="kpi-label">Detail Mode</span><strong id="kpi-tier">-</strong></div>
+          <div class="kpi"><span class="kpi-label">Map Size</span><strong id="kpi-tokens">-</strong></div>
+        </div>
+
+        <div class="meter-wrap">
+          <div class="meter-head">
+            <span class="mini-label">Budget Usage</span>
+            <span id="meter-pct" class="mini-label">0%</span>
+          </div>
+          <div class="meter-bar"><div id="meter-fill" class="meter-fill"></div></div>
+        </div>
+
+        <div class="meta-block">
+          <h3>Languages</h3>
+          <div id="lang-list" class="chips"></div>
+        </div>
+        <div class="meta-block">
+          <h3>Frameworks &amp; Tools</h3>
+          <div id="fw-list" class="chips"></div>
+        </div>
+        <div class="meta-block">
+          <h3>Human Rules Found</h3>
+          <div id="inst-list" class="chips"></div>
+        </div>
+      </section>
+    </aside>
+
+    <section class="workspace">
+      <nav class="tabs">
+        <button class="tab active" data-tab="markdown">AI_CODEBASE_MAP.md</button>
+        <button class="tab" data-tab="architecture">Hubs &amp; Flow</button>
+        <button class="tab" data-tab="symbols">Symbols &amp; Routes</button>
+        <button class="tab" data-tab="json">Raw JSON</button>
+        <button class="tab" data-tab="guide">Guide &amp; Help</button>
+      </nav>
+
+      <div id="tab-markdown" class="tab-pane active">
+        <div class="callout">
+          <strong>What to do next:</strong>
+          Click <em>Save AI_CODEBASE_MAP.md</em> to place this blueprint inside your project folder for AI coding tools (Cursor, Antigravity, Claude Code, Copilot), or click <em>Copy AI Prompt</em> to paste it directly into ChatGPT, Claude, or Gemini.
+        </div>
+        <pre id="md-output" class="code-view">Select a project folder and click "Scan Project" to generate AI_CODEBASE_MAP.md.</pre>
+      </div>
+
+      <div id="tab-architecture" class="tab-pane">
+        <div class="callout">
+          <strong>Plain-English Guide:</strong>
+          <em>Core Hubs</em> are the backbone files that many other parts of the project depend on. <em>Module / Layer Flow</em> shows which folders talk to which.
+        </div>
+        <div class="split-cards">
+          <div class="card">
+            <h3>Core Dependency Hubs</h3>
+            <table class="data-table">
+              <thead>
+                <tr><th>File</th><th>Used By</th><th>Uses</th><th>Importance</th></tr>
+              </thead>
+              <tbody id="hubs-tbody"></tbody>
+            </table>
+          </div>
+          <div class="card">
+            <h3>Module / Layer Flow</h3>
+            <table class="data-table">
+              <thead>
+                <tr><th>From Folder</th><th>To Folder</th><th>Links</th></tr>
+              </thead>
+              <tbody id="layers-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-symbols" class="tab-pane">
+        <div class="callout">
+          <strong>Plain-English Guide:</strong>
+          Browse every API endpoint (route) and public building block (classes, functions, types) discovered in your project. Use the search box to find where any feature lives.
+        </div>
+        <div class="filter-bar">
+          <input id="symbol-filter" type="text" placeholder="Search files, functions, classes, or API routes..." />
+        </div>
+        <div id="routes-box" class="card" hidden>
+          <h3>Detected API Routes / Endpoints</h3>
+          <div id="routes-list"></div>
+        </div>
+        <div id="symbols-list" class="symbols-list"></div>
+      </div>
+
+      <div id="tab-json" class="tab-pane">
+        <div class="callout">
+          <strong>For Automation &amp; Tools:</strong>
+          Structured machine-readable output of the full scan, useful for custom scripts, dashboards, or CI checks.
+        </div>
+        <pre id="json-output" class="code-view">{}</pre>
+      </div>
+
+      <div id="tab-guide" class="tab-pane">
+        <div class="guide-grid">
+          <article class="card guide-card">
+            <h3>What is Katopsis?</h3>
+            <p>
+              Katopsis creates a clean, accurate blueprint of any software project (<code>AI_CODEBASE_MAP.md</code>).
+              Instead of making an AI assistant guess how your project is organized or read hundreds of files one by one,
+              Katopsis gives it an instant bird's-eye view built directly from your real files on disk.
+            </p>
+            <ul>
+              <li><strong>100% Factual:</strong> No AI guessing — every file, route, command, and link is read directly from your project.</li>
+              <li><strong>100% Local &amp; Private:</strong> Runs offline on your computer. Never uploads code and never reads secret <code>.env</code> values.</li>
+              <li><strong>Respects Your Rules:</strong> Never overwrites <code>AGENTS.md</code>, <code>CLAUDE.md</code>, or <code>.cursorrules</code> — it links to them at the top.</li>
+            </ul>
+          </article>
+
+          <article class="card guide-card">
+            <h3>How to Use with AI Tools</h3>
+            <ol>
+              <li><strong>AI Coding Editors (Cursor, Antigravity, Windsurf, Copilot, Claude Code):</strong> Click <em>Save AI_CODEBASE_MAP.md</em>. The file is saved in your project root. Mention <code>@AI_CODEBASE_MAP.md</code> or instruct your agent to read it at the start of a session.</li>
+              <li><strong>Web AI Chats (ChatGPT, Claude, Gemini):</strong> Click <em>Copy AI Prompt</em> and paste it into a new chat, then ask your question or describe the feature you want to build.</li>
+              <li><strong>Keep It Fresh:</strong> Re-scan and save whenever you add major features or reorganize folders.</li>
+            </ol>
+          </article>
+
+          <article class="card guide-card">
+            <h3>Glossary of Terms</h3>
+            <dl class="glossary">
+              <dt>Detail Level / Token Budget</dt>
+              <dd>AI models have a reading limit measured in "tokens". <strong>Balanced (10k)</strong> fits comfortably in any modern AI while keeping all essential structure. Use <strong>Compact</strong> for quick questions or <strong>Detailed</strong> for deep refactors.</dd>
+              <dt>Detail Mode (full / balanced / hierarchical)</dt>
+              <dd>Automatically chosen based on project size. Small projects show everything; large monorepos intelligently summarize low-priority folders so the most important files stay visible.</dd>
+              <dt>Core Dependency Hubs</dt>
+              <dd>The most connected files in your codebase. If a file is "Used By 30" other files, changing it has wide impact — great for knowing where the core logic lives.</dd>
+              <dt>Routes / Endpoints</dt>
+              <dd>Web URLs or backend API paths (such as <code>POST /api/login</code>) automatically extracted from your source code.</dd>
+            </dl>
+          </article>
+
+          <article class="card guide-card">
+            <h3>Command Line &amp; Automation</h3>
+            <p>You can also run Katopsis from any terminal (Windows, macOS, Linux) or CI pipeline:</p>
+            <pre class="mini-code">katopsis scan .                  # Generate AI_CODEBASE_MAP.md
+katopsis scan . --budget 6000    # Custom size budget
+katopsis check .                 # Verify map is up to date (CI)
+katopsis ui .                    # Launch this visual UI
+katopsis ui . --desktop          # Open as native desktop app</pre>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

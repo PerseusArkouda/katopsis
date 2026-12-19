@@ -1,0 +1,384 @@
+from __future__ import annotations
+
+import fnmatch
+import os
+import subprocess
+from pathlib import Path
+
+from katopsis.models import DiscoveredFile
+
+IGNORED_DIRS: frozenset[str] = frozenset(
+    {
+        ".git",
+        ".hg",
+        ".svn",
+        "node_modules",
+        ".venv",
+        "venv",
+        "env",
+        "__pycache__",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        "dist",
+        "build",
+        "out",
+        "target",
+        ".next",
+        ".nuxt",
+        ".svelte-kit",
+        ".turbo",
+        ".cache",
+        ".gradle",
+        ".idea",
+        ".vscode",
+        "coverage",
+        "htmlcov",
+        "vendor",
+        "Pods",
+        ".dart_tool",
+        "bin",
+        "obj",
+        ".worktrees",
+        ".worktree",
+        "worktrees",
+        ".build",
+        ".output",
+        ".vercel",
+        ".netlify",
+        ".expo",
+        ".terraform",
+        ".tmp",
+        "tmp",
+    }
+)
+
+IGNORED_FILES: frozenset[str] = frozenset(
+    {
+        "AI_CODEBASE_MAP.md",
+        "package-lock.json",
+        "yarn.lock",
+        "pnpm-lock.yaml",
+        "bun.lockb",
+        "bun.lock",
+        "Cargo.lock",
+        "poetry.lock",
+        "uv.lock",
+        "Pipfile.lock",
+        "composer.lock",
+        "Gemfile.lock",
+        "pubspec.lock",
+        "go.sum",
+        "flake.lock",
+        ".DS_Store",
+        "Thumbs.db",
+    }
+)
+
+BINARY_EXTENSIONS: frozenset[str] = frozenset(
+    {
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".svg", ".psd",
+        ".mp4", ".mov", ".avi", ".mkv", ".webm", ".mp3", ".wav", ".ogg", ".flac",
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+        ".zip", ".tar", ".gz", ".bz2", ".xz", ".7z", ".rar",
+        ".woff", ".woff2", ".ttf", ".otf", ".eot",
+        ".exe", ".dll", ".so", ".dylib", ".bin", ".o", ".a", ".pyc", ".pyo",
+        ".class", ".jar", ".war", ".wasm", ".sqlite", ".db", ".sqlite3",
+        ".apk", ".ipa", ".aab",
+    }
+)
+
+EXT_TO_LANGUAGE: dict[str, str] = {
+    ".py": "Python",
+    ".pyi": "Python",
+    ".ts": "TypeScript",
+    ".tsx": "TypeScript",
+    ".mts": "TypeScript",
+    ".cts": "TypeScript",
+    ".js": "JavaScript",
+    ".jsx": "JavaScript",
+    ".mjs": "JavaScript",
+    ".cjs": "JavaScript",
+    ".go": "Go",
+    ".rs": "Rust",
+    ".java": "Java",
+    ".kt": "Kotlin",
+    ".kts": "Kotlin",
+    ".cs": "C#",
+    ".cpp": "C++",
+    ".cc": "C++",
+    ".cxx": "C++",
+    ".hpp": "C++",
+    ".hh": "C++",
+    ".c": "C",
+    ".h": "C/C++",
+    ".php": "PHP",
+    ".rb": "Ruby",
+    ".swift": "Swift",
+    ".dart": "Dart",
+    ".scala": "Scala",
+    ".lua": "Lua",
+    ".sh": "Shell",
+    ".bash": "Shell",
+    ".zsh": "Shell",
+    ".ps1": "PowerShell",
+    ".sql": "SQL",
+    ".html": "HTML",
+    ".htm": "HTML",
+    ".css": "CSS",
+    ".scss": "SCSS",
+    ".sass": "SCSS",
+    ".less": "CSS",
+    ".vue": "Vue",
+    ".svelte": "Svelte",
+    ".json": "JSON",
+    ".toml": "TOML",
+    ".yaml": "YAML",
+    ".yml": "YAML",
+    ".xml": "XML",
+    ".md": "Markdown",
+    ".mdx": "Markdown",
+    ".graphql": "GraphQL",
+    ".gql": "GraphQL",
+    ".proto": "Protobuf",
+    ".tf": "Terraform",
+}
+
+FILENAME_TO_LANGUAGE: dict[str, str] = {
+    "Dockerfile": "Dockerfile",
+    "Makefile": "Makefile",
+    "GNUmakefile": "Makefile",
+    "Justfile": "Justfile",
+    "CMakeLists.txt": "CMake",
+    "Jenkinsfile": "Groovy",
+}
+
+CONFIG_EXTENSIONS: frozenset[str] = frozenset({".json", ".toml", ".yaml", ".yml", ".ini", ".cfg", ".xml"})
+ENTRYPOINT_BASENAMES: frozenset[str] = frozenset(
+    {
+        "main.py", "app.py", "server.py", "cli.py", "manage.py", "wsgi.py", "asgi.py", "__main__.py",
+        "index.ts", "index.tsx", "main.ts", "main.tsx", "app.ts", "app.tsx", "server.ts",
+        "index.js", "main.js", "app.js", "server.js",
+        "main.go", "main.rs", "lib.rs", "main.dart", "Program.cs", "Main.java", "Application.java",
+        "index.php", "artisan",
+        "layout.tsx", "page.tsx",
+    }
+)
+
+
+def _inspect_file(path: Path) -> tuple[bool, int]:
+    """Return (is_binary, loc) in a single file read."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return True, 0
+    if not data:
+        return False, 0
+    if b"\x00" in data[:8192]:
+        return True, 0
+    loc = data.count(b"\n") + (0 if data.endswith(b"\n") else 1)
+    return False, loc
+
+
+def _detect_language(rel_path: str) -> str:
+    name = os.path.basename(rel_path)
+    if name in FILENAME_TO_LANGUAGE:
+        return FILENAME_TO_LANGUAGE[name]
+    if name.startswith("Dockerfile."):
+        return "Dockerfile"
+    ext = os.path.splitext(name)[1].lower()
+    return EXT_TO_LANGUAGE.get(ext, "Other")
+
+
+def _is_minified(name: str) -> bool:
+    return name.lower().endswith((".min.js", ".min.css", ".bundle.js", ".map"))
+
+
+def _is_test_path(rel_path: str) -> bool:
+    lower = rel_path.lower()
+    parts = lower.split("/")
+    name = parts[-1]
+    if any(p in {"test", "tests", "__tests__", "spec", "specs", "e2e"} for p in parts[:-1]):
+        return True
+    return (
+        name.startswith("test_")
+        or name.endswith(("_test.py", "_test.go", "Test.java", "Tests.cs"))
+        or ".test." in name
+        or ".spec." in name
+    )
+
+
+def _classify_role(rel_path: str, is_test: bool, is_config: bool, is_entrypoint: bool) -> str:
+    if is_entrypoint:
+        return "entrypoint"
+    if is_test:
+        return "test"
+    lower = rel_path.lower()
+    parts = set(lower.split("/")[:-1])
+    if parts & {"routes", "router", "routers", "controllers", "endpoints", "api"}:
+        return "routes"
+    if parts & {"models", "schemas", "entities", "domain"}:
+        return "models"
+    if parts & {"services", "usecases", "core", "engine"}:
+        return "core"
+    if parts & {"ui", "components", "views", "pages", "screens", "templates"}:
+        return "ui"
+    if parts & {"docs", "documentation"} or lower.endswith(".md"):
+        return "docs"
+    if is_config:
+        return "config"
+    return ""
+
+
+def _git_ls_files(root: Path) -> list[str] | None:
+    if not (root / ".git").exists():
+        return None
+    try:
+        proc = subprocess.run(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+            cwd=str(root),
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return None
+        raw = proc.stdout.decode("utf-8", errors="replace")
+        paths = [p.replace("\\", "/") for p in raw.split("\x00") if p]
+        return paths
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _load_root_gitignore(root: Path) -> list[str]:
+    gi = root / ".gitignore"
+    if not gi.is_file():
+        return []
+    patterns: list[str] = []
+    try:
+        for line in gi.read_text(encoding="utf-8", errors="replace").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith(("#", "!")):
+                continue
+            patterns.append(stripped.rstrip("/"))
+    except OSError:
+        return []
+    return patterns
+
+
+def _matches_gitignore(rel_path: str, patterns: list[str]) -> bool:
+    name = os.path.basename(rel_path)
+    parts = rel_path.split("/")
+    for pat in patterns:
+        if "/" in pat:
+            if fnmatch.fnmatch(rel_path, pat.lstrip("/")):
+                return True
+        else:
+            if fnmatch.fnmatch(name, pat) or any(fnmatch.fnmatch(p, pat) for p in parts):
+                return True
+    return False
+
+
+def _walk_fallback(root: Path) -> list[str]:
+    root_patterns = _load_root_gitignore(root)
+    results: list[str] = []
+
+    def _scan(current: Path, rel_prefix: str, active_patterns: list[str]) -> None:
+        # Delegate nested git repositories directly to git ls-files
+        if rel_prefix and (current / ".git").exists():
+            nested = _git_ls_files(current)
+            if nested is not None:
+                for p in nested:
+                    results.append(f"{rel_prefix}/{p}")
+                return
+
+        patterns = active_patterns
+        if rel_prefix and (current / ".gitignore").is_file():
+            local_pats = _load_root_gitignore(current)
+            if local_pats:
+                patterns = [*active_patterns, *local_pats]
+
+        try:
+            entries = sorted(os.scandir(current), key=lambda e: e.name)
+        except OSError:
+            return
+        for entry in entries:
+            rel = f"{rel_prefix}/{entry.name}" if rel_prefix else entry.name
+            if entry.is_dir(follow_symlinks=False):
+                if entry.name in IGNORED_DIRS or _matches_gitignore(rel, patterns):
+                    continue
+                _scan(Path(entry.path), rel, patterns)
+            elif entry.is_file(follow_symlinks=False):
+                if _matches_gitignore(rel, patterns):
+                    continue
+                results.append(rel)
+
+    _scan(root, "", root_patterns)
+    return results
+
+
+def discover_files(
+    root: Path,
+    max_file_size: int = 512_000,
+    extra_ignores: set[str] | None = None,
+) -> list[DiscoveredFile]:
+    """Deterministically discover relevant source/config files in a repository."""
+    root = root.resolve()
+    raw_paths = _git_ls_files(root)
+    if raw_paths is None:
+        raw_paths = _walk_fallback(root)
+
+    extra = extra_ignores or set()
+    discovered: list[DiscoveredFile] = []
+
+    for rel_path in sorted(set(raw_paths)):
+        parts = rel_path.split("/")
+        if any(p in IGNORED_DIRS for p in parts[:-1]):
+            continue
+        name = parts[-1]
+        if name in IGNORED_FILES or _is_minified(name):
+            continue
+        if any(fnmatch.fnmatch(rel_path, pat) or fnmatch.fnmatch(name, pat) for pat in extra):
+            continue
+
+        ext = os.path.splitext(name)[1].lower()
+        if ext in BINARY_EXTENSIONS:
+            continue
+
+        abs_path = root / rel_path
+        if not abs_path.is_file():
+            continue
+        try:
+            size_bytes = abs_path.stat().st_size
+        except OSError:
+            continue
+        if size_bytes > max_file_size:
+            continue
+        is_bin, loc = _inspect_file(abs_path)
+        if is_bin:
+            continue
+
+        language = _detect_language(rel_path)
+        is_test = _is_test_path(rel_path)
+        is_config = ext in CONFIG_EXTENSIONS or name in {"Dockerfile", "Makefile", ".env.example"}
+        is_entrypoint = (not is_test) and (
+            name in ENTRYPOINT_BASENAMES
+            or rel_path in {"src/main.py", "src/index.ts", "src/index.js", "cmd/main.go"}
+        )
+        role = _classify_role(rel_path, is_test, is_config, is_entrypoint)
+
+        discovered.append(
+            DiscoveredFile(
+                rel_path=rel_path,
+                abs_path=str(abs_path),
+                language=language,
+                size_bytes=size_bytes,
+                loc=loc,
+                is_test=is_test,
+                is_config=is_config,
+                is_entrypoint=is_entrypoint,
+                role=role,
+            )
+        )
+
+    return discovered

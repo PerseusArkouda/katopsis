@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from katopsis import __version__
+from katopsis.budget import estimate_tokens
+from katopsis.engine import ScanConfig, scan_codebase
+from katopsis.renderer import render_json, render_markdown
+
+
+def _add_common_scan_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("path", nargs="?", default=".", help="Target repository directory (default: .)")
+    parser.add_argument(
+        "--budget",
+        type=int,
+        default=10_000,
+        help="Target token budget for adaptive compression (default: 10000)",
+    )
+    parser.add_argument(
+        "--ignore",
+        action="append",
+        default=[],
+        help="Additional glob pattern to ignore (repeatable)",
+    )
+    parser.add_argument(
+        "--no-git",
+        action="store_true",
+        help="Skip git status, commit history, and churn collection",
+    )
+
+
+def _cmd_scan(args: argparse.Namespace) -> int:
+    root = Path(args.path).resolve()
+    config = ScanConfig(
+        root=root,
+        budget_tokens=args.budget,
+        extra_ignores=set(args.ignore),
+        include_git=not args.no_git,
+    )
+    cmap = scan_codebase(config)
+    content = render_json(cmap) if args.format == "json" else render_markdown(cmap)
+
+    if args.stdout:
+        sys.stdout.write(content)
+        return 0
+
+    out_path = Path(args.output)
+    if not out_path.is_absolute():
+        out_path = root / out_path
+    out_path.write_text(content, encoding="utf-8", newline="\n")
+
+    tokens = estimate_tokens(content)
+    print(
+        f"Generated {out_path} "
+        f"({cmap.total_files} files, {cmap.total_loc:,} LOC, tier={cmap.detail_tier}, ~{tokens:,} tokens)"
+    )
+    return 0
+
+
+def _cmd_check(args: argparse.Namespace) -> int:
+    root = Path(args.path).resolve()
+    out_path = Path(args.output)
+    if not out_path.is_absolute():
+        out_path = root / out_path
+
+    if not out_path.is_file():
+        print(f"DRIFT: {out_path} does not exist. Run 'katopsis scan' to generate it.", file=sys.stderr)
+        return 1
+
+    config = ScanConfig(
+        root=root,
+        budget_tokens=args.budget,
+        extra_ignores=set(args.ignore),
+        include_git=not args.no_git,
+    )
+    cmap = scan_codebase(config)
+    expected = render_markdown(cmap)
+    actual = out_path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+
+    if actual != expected:
+        print(f"DRIFT: {out_path} is out of date. Run 'katopsis scan' to update it.", file=sys.stderr)
+        return 1
+
+    print(f"OK: {out_path} is up to date.")
+    return 0
+
+
+def _cmd_ui(args: argparse.Namespace) -> int:
+    try:
+        from katopsis.ui.server import run_ui
+    except ImportError:
+        print("UI module is not installed yet.", file=sys.stderr)
+        return 1
+
+    run_ui(
+        initial_path=Path(args.path).resolve(),
+        host=args.host,
+        port=args.port,
+        open_browser=not args.no_browser,
+        desktop=args.desktop,
+    )
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="katopsis",
+        description="Universal, deterministic, adaptive codebase context mapper for AI coding agents.",
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = parser.add_subparsers(dest="command")
+
+    scan_p = sub.add_parser("scan", help="Scan a codebase and generate AI_CODEBASE_MAP.md")
+    _add_common_scan_args(scan_p)
+    scan_p.add_argument("-o", "--output", default="AI_CODEBASE_MAP.md", help="Output file path")
+    scan_p.add_argument("--format", choices=("md", "json"), default="md", help="Output format")
+    scan_p.add_argument("--stdout", action="store_true", help="Print output to stdout instead of writing a file")
+    scan_p.set_defaults(func=_cmd_scan)
+
+    check_p = sub.add_parser("check", help="Exit non-zero if AI_CODEBASE_MAP.md is out of date")
+    _add_common_scan_args(check_p)
+    check_p.add_argument("-o", "--output", default="AI_CODEBASE_MAP.md", help="Map file to verify")
+    check_p.set_defaults(func=_cmd_check)
+
+    ui_p = sub.add_parser("ui", help="Launch the cross-platform Katopsis local UI")
+    ui_p.add_argument("path", nargs="?", default=".", help="Initial project directory")
+    ui_p.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    ui_p.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
+    ui_p.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
+    ui_p.add_argument("--desktop", action="store_true", help="Launch in native desktop window (requires pywebview)")
+    ui_p.set_defaults(func=_cmd_ui)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    effective_argv = sys.argv[1:] if argv is None else argv
+    if not effective_argv and getattr(sys, "frozen", False):
+        effective_argv = ["ui", "."]
+    parser = build_parser()
+    args = parser.parse_args(effective_argv)
+    if not hasattr(args, "func"):
+        parser.print_help()
+        return 0
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

@@ -1,0 +1,303 @@
+from __future__ import annotations
+
+import json
+from collections import Counter
+from typing import Any
+
+from katopsis import __version__
+from katopsis.budget import BudgetPlan, compute_budget_plan, estimate_tokens
+from katopsis.models import CodebaseMap, FileRecord
+
+
+def _build_tree_dict(files: list[FileRecord]) -> dict[str, Any]:
+    root: dict[str, Any] = {}
+    for f in files:
+        parts = f.rel_path.split("/")
+        node = root
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = f
+    return root
+
+
+def _subtree_stats(node: dict[str, Any]) -> tuple[int, str, bool]:
+    """Return (file_count, dominant_language, all_tests)."""
+    count = 0
+    langs: Counter[str] = Counter()
+    all_tests = True
+
+    def _walk(curr: dict[str, Any]) -> None:
+        nonlocal count, all_tests
+        for val in curr.values():
+            if isinstance(val, FileRecord):
+                count += 1
+                if val.language != "Other":
+                    langs[val.language] += 1
+                if not val.is_test:
+                    all_tests = False
+            else:
+                _walk(val)
+
+    _walk(node)
+    dom = langs.most_common(1)[0][0] if langs else ""
+    return count, dom, all_tests
+
+
+def _format_leaf(display_name: str, rec: FileRecord) -> str:
+    tags: list[str] = []
+    if rec.role:
+        tags.append(rec.role)
+    if rec.in_degree >= 2:
+        tags.append(f"hub:{rec.in_degree}")
+    tag_str = f" [{', '.join(tags)}]" if tags else ""
+    return f"{display_name}{tag_str}"
+
+
+def _render_tree(
+    files: list[FileRecord],
+    max_depth: int,
+    collapse_tests: bool,
+    max_entries: int = 25,
+) -> str:
+    tree = _build_tree_dict(files)
+    lines: list[str] = []
+
+    def _emit(node: dict[str, Any], prefix: str, depth: int) -> None:
+        # Sort directories first, then files, alphabetically
+        dirs = sorted(k for k, v in node.items() if isinstance(v, dict))
+        leaves = sorted(k for k, v in node.items() if isinstance(v, FileRecord))
+        entries: list[tuple[str, Any]] = [
+            *[(d, node[d]) for d in dirs],
+            *[(f, node[f]) for f in leaves],
+        ]
+        omitted_count = 0
+        if len(entries) > max_entries:
+            # Keep directories and highest-centrality files, then restore alpha order
+            def _entry_priority(item: tuple[str, Any]) -> tuple[int, float, str]:
+                k, v = item
+                if isinstance(v, dict):
+                    cnt, _, all_t = _subtree_stats(v)
+                    return (1 if all_t else 0, -float(cnt), k)
+                return (2, -v.centrality, k)
+
+            kept = sorted(entries, key=_entry_priority)[:max_entries]
+            kept_dirs = sorted(
+                [(k, v) for k, v in kept if isinstance(v, dict)], key=lambda x: x[0]
+            )
+            kept_files = sorted(
+                [(k, v) for k, v in kept if isinstance(v, FileRecord)], key=lambda x: x[0]
+            )
+            omitted_count = len(entries) - len(kept)
+            entries = [*kept_dirs, *kept_files]
+
+        for idx, (name, val) in enumerate(entries):
+            is_last = (idx == len(entries) - 1) and omitted_count == 0
+            connector = "└── " if is_last else "├── "
+            child_prefix = prefix + ("    " if is_last else "│   ")
+
+            if isinstance(val, dict):
+                # Path-compress single-child chains (e.g. app/api/foo/route.ts)
+                parts = [name]
+                curr: Any = val
+                while isinstance(curr, dict) and len(curr) == 1:
+                    only_key, only_val = next(iter(curr.items()))
+                    parts.append(only_key)
+                    curr = only_val
+
+                display = "/".join(parts)
+                if isinstance(curr, FileRecord):
+                    lines.append(f"{prefix}{connector}{_format_leaf(display, curr)}")
+                    continue
+
+                count, dom, all_tests = _subtree_stats(curr)
+                if (collapse_tests and all_tests and count > 2) or (
+                    depth >= max_depth and count > 1
+                ):
+                    unit = "file" if count == 1 else "files"
+                    meta = f"tests: {count}" if all_tests else f"{count} {unit}"
+                    if dom and not all_tests:
+                        meta += f", {dom}"
+                    lines.append(f"{prefix}{connector}{display}/ [{meta}]")
+                else:
+                    lines.append(f"{prefix}{connector}{display}/")
+                    _emit(curr, child_prefix, depth + 1)
+            else:
+                lines.append(f"{prefix}{connector}{_format_leaf(name, val)}")
+
+        if omitted_count > 0:
+            lines.append(f"{prefix}└── ... (+{omitted_count} more)")
+
+    _emit(tree, "", 1)
+    return "\n".join(lines)
+
+
+def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
+    sections: list[str] = []
+
+    # Header
+    sections.append(
+        f"<!-- AUTO-GENERATED by katopsis v{__version__} | DO NOT EDIT MANUALLY -->\n"
+        f"# Codebase Map: `{cmap.repo_name}`"
+    )
+
+    # 1. Snapshot & Ground Rules
+    snap_lines = ["## 1. Snapshot & Ground Rules"]
+    if cmap.git.is_git_repo:
+        branch = cmap.git.branch or "(unborn)"
+        state = f"dirty ({len(cmap.git.uncommitted_changes)} changes)" if cmap.git.is_dirty else "clean"
+        snap_lines.append(f"- **Git:** branch `{branch}` @ `{cmap.git.head_sha}` ({state})")
+    else:
+        snap_lines.append("- **Git:** not a git repository")
+    snap_lines.append(
+        f"- **Scale:** {cmap.total_files} files, {cmap.total_loc:,} LOC | "
+        f"**Detail Tier:** `{plan.detail_tier}` (budget: {plan.budget_tokens:,} tokens)"
+    )
+    if cmap.stack.instruction_files:
+        inst = ", ".join(f"`{p}`" for p in cmap.stack.instruction_files)
+        snap_lines.append(f"- **Human Instructions (Authoritative — Read First):** {inst}")
+    sections.append("\n".join(snap_lines))
+
+    # 2. Tech Stack, Workspaces & Commands
+    stack_lines = ["## 2. Tech Stack, Workspaces & Commands"]
+    if cmap.stack.languages:
+        lang_str = ", ".join(f"{lang} ({pct:.1f}%)" for lang, _, pct in cmap.stack.languages[:8])
+        stack_lines.append(f"- **Languages:** {lang_str}")
+    if cmap.stack.frameworks:
+        stack_lines.append(f"- **Frameworks & Tools:** {', '.join(cmap.stack.frameworks)}")
+    if cmap.stack.workspaces:
+        ws_str = ", ".join(f"`{w}`" for w in cmap.stack.workspaces[:12])
+        stack_lines.append(f"- **Workspaces / Packages:** {ws_str}")
+    if cmap.stack.manifests:
+        man_str = ", ".join(f"`{m}`" for m in cmap.stack.manifests[:10])
+        stack_lines.append(f"- **Manifests:** {man_str}")
+    if cmap.stack.commands:
+        stack_lines.append("- **Verified Commands:**")
+        for cmd, desc in list(cmap.stack.commands.items())[:12]:
+            stack_lines.append(f"  - `{cmd}` — {desc}")
+    sections.append("\n".join(stack_lines))
+
+    # 3. Directory Topology
+    tree_text = _render_tree(
+        cmap.files,
+        plan.tree_max_depth,
+        plan.collapse_tests,
+        max_entries=plan.tree_max_entries,
+    )
+    sections.append(f"## 3. Directory Topology\n```text\n{tree_text}\n```")
+
+    # 4. Entry Points, Routes & Public Surface
+    api_lines = ["## 4. Entry Points, Routes & Public Surface"]
+    if cmap.entrypoints:
+        eps = ", ".join(f"`{ep}`" for ep in cmap.entrypoints[:12])
+        api_lines.append(f"- **Entry Points:** {eps}")
+
+    if cmap.routes:
+        api_lines.append("- **Detected Routes / Endpoints:**")
+        for r in cmap.routes[: plan.max_routes]:
+            handler = f" ({r.handler})" if r.handler and r.handler != r.method else ""
+            api_lines.append(f"  - `{r.method} {r.path}` -> `{r.file}:{r.line}`{handler}")
+        if len(cmap.routes) > plan.max_routes:
+            api_lines.append(f"  - *(+{len(cmap.routes) - plan.max_routes} more routes omitted)*")
+
+    # Core Modules & Symbols ranked by architectural centrality
+    ranked_files = [
+        f for f in cmap.files
+        if f.symbols and not f.is_test and f.language != "Markdown"
+    ]
+    ranked_files.sort(key=lambda f: (-f.centrality, -f.in_degree, f.rel_path))
+
+    if ranked_files:
+        api_lines.append("- **Core Modules & Exported Symbols:**")
+        shown_files = ranked_files[: plan.max_symbol_files]
+        for f in shown_files:
+            exported = [s for s in f.symbols if s.exported] or f.symbols
+            prioritized = sorted(exported, key=lambda s: (s.kind == "const", s.line, s.name))
+            shown_syms = prioritized[: plan.max_symbols_per_file]
+            sig_list = "; ".join(f"`{s.signature}`" for s in shown_syms)
+            extra = f" *(+{len(exported) - len(shown_syms)} more)*" if len(exported) > len(shown_syms) else ""
+            api_lines.append(f"  - **`{f.rel_path}`** ({f.loc} LOC): {sig_list}{extra}")
+        if len(ranked_files) > len(shown_files):
+            api_lines.append(
+                f"  - *(+{len(ranked_files) - len(shown_files)} lower-centrality modules omitted by budget)*"
+            )
+    sections.append("\n".join(api_lines))
+
+    # 5. Dependency Hubs & Architecture Flow
+    arch_lines = ["## 5. Dependency Hubs & Architecture Flow"]
+    by_path = {f.rel_path: f for f in cmap.files}
+    if cmap.hub_files:
+        arch_lines.append("- **Core Dependency Hubs (most imported internally):**")
+        for path in cmap.hub_files[: plan.max_hubs]:
+            rec = by_path[path]
+            arch_lines.append(
+                f"  - `{path}` (imported by {rec.in_degree}, imports {rec.out_degree}, score {rec.centrality})"
+            )
+    else:
+        arch_lines.append("- **Core Dependency Hubs:** none detected (standalone or external-only imports)")
+
+    if cmap.layer_edges:
+        arch_lines.append("- **Module / Layer Flow:**")
+        for src, dst, count in cmap.layer_edges:
+            arch_lines.append(f"  - `{src}` -> `{dst}` ({count})")
+    sections.append("\n".join(arch_lines))
+
+    # 6. Recent Git Context
+    if cmap.git.is_git_repo:
+        git_lines = ["## 6. Recent Git Context"]
+        if cmap.git.uncommitted_changes:
+            changed = ", ".join(f"`{c}`" for c in cmap.git.uncommitted_changes[:15])
+            extra = (
+                f" *(+{len(cmap.git.uncommitted_changes) - 15} more)*"
+                if len(cmap.git.uncommitted_changes) > 15
+                else ""
+            )
+            git_lines.append(f"- **Working Tree Changes:** {changed}{extra}")
+        if cmap.git.recent_commits:
+            git_lines.append("- **Recent Commits:**")
+            for c in cmap.git.recent_commits[: plan.max_commits]:
+                git_lines.append(f"  - `{c.sha}` ({c.date}) {c.subject}")
+        if cmap.git.churn_hotspots:
+            hot = ", ".join(f"`{p}` ({cnt})" for p, cnt in cmap.git.churn_hotspots[:8])
+            git_lines.append(f"- **Churn Hotspots:** {hot}")
+        sections.append("\n".join(git_lines))
+
+    return "\n\n".join(sections).rstrip() + "\n"
+
+
+def render_markdown(cmap: CodebaseMap) -> str:
+    """Render deterministic AI_CODEBASE_MAP.md enforcing the configured token budget."""
+    plan = compute_budget_plan(cmap.total_files, cmap.budget_tokens)
+    output = _render_with_plan(cmap, plan)
+
+    # Progressive deterministic tightening if over budget
+    attempts = 0
+    while len(output) > plan.max_chars and attempts < 4:
+        attempts += 1
+        plan = BudgetPlan(
+            budget_tokens=plan.budget_tokens,
+            max_chars=plan.max_chars,
+            detail_tier=plan.detail_tier,
+            tree_max_depth=max(2, plan.tree_max_depth - 1),
+            collapse_tests=True,
+            max_symbol_files=max(5, plan.max_symbol_files // 2),
+            max_symbols_per_file=max(3, plan.max_symbols_per_file - 2),
+            max_routes=max(8, plan.max_routes // 2),
+            max_hubs=max(5, plan.max_hubs - 2),
+            max_commits=max(3, plan.max_commits - 2),
+            tree_max_entries=max(6, plan.tree_max_entries // 2),
+        )
+        output = _render_with_plan(cmap, plan)
+
+    if len(output) > plan.max_chars:
+        cutoff = max(200, plan.max_chars - 90)
+        output = (
+            output[:cutoff].rstrip()
+            + f"\n\n<!-- Truncated to enforce {plan.budget_tokens:,}-token budget (~{estimate_tokens(output[:cutoff]):,} tokens) -->\n"
+        )
+
+    return output
+
+
+def render_json(cmap: CodebaseMap) -> str:
+    """Render deterministic JSON representation of the CodebaseMap."""
+    return json.dumps(cmap.to_dict(), indent=2, sort_keys=True, ensure_ascii=False) + "\n"
