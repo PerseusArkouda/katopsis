@@ -53,7 +53,9 @@ jobs:
         shell: bash
         run: |
           ./dist/katopsis${{ matrix.ext }} --version
-          ./dist/katopsis${{ matrix.ext }} scan . --no-git --stdout | head -n 10
+          ./dist/katopsis${{ matrix.ext }} scan . --no-git --stdout > smoke.md
+          head -n 10 smoke.md
+          rm -f smoke.md
       - name: Package archive (Unix)
         if: matrix.archive == 'tar.gz'
         shell: bash
