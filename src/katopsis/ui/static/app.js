@@ -4,6 +4,8 @@ const state = {
   markdown: "",
   jsonText: "",
   data: null,
+  scanSeq: 0,
+  scanController: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -198,14 +200,22 @@ async function runScan() {
     setStatus("Enter or browse to a project folder first.", "err");
     return;
   }
+  if (state.scanController) {
+    state.scanController.abort();
+  }
+  const seq = ++state.scanSeq;
+  const controller = new AbortController();
+  state.scanController = controller;
+
   $("scan-btn").disabled = true;
-  setStatus("Scanning project files...");
+  setStatus(`Scanning ${path}...`);
 
   try {
     const budget = Number($("budget-input").value);
     const res = await fetch("/api/scan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
       body: JSON.stringify({
         path,
         budget,
@@ -214,6 +224,7 @@ async function runScan() {
       }),
     });
     const payload = await res.json();
+    if (seq !== state.scanSeq) return;
     if (!res.ok || !payload.ok) {
       throw new Error(payload.error || "Scan failed");
     }
@@ -253,9 +264,13 @@ async function runScan() {
 
     setStatus(`Ready — scanned ${state.data.total_files.toLocaleString()} files.`, "ok");
   } catch (err) {
+    if (err.name === "AbortError" || seq !== state.scanSeq) return;
     setStatus(err.message, "err");
   } finally {
-    $("scan-btn").disabled = false;
+    if (seq === state.scanSeq) {
+      state.scanController = null;
+      $("scan-btn").disabled = false;
+    }
   }
 }
 
