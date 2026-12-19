@@ -346,9 +346,11 @@ def _resolve_import(
     parent_slash = slash_mod.rsplit("/", 1)[0] if "/" in slash_mod else ""
     if source_dir:
         for anc in _ancestor_dirs(source_dir):
-            hit = _first_other(index.get(f"{anc}/{slash_mod}"), source_path)
-            if hit:
-                return hit
+            matches = index.get(f"{anc}/{slash_mod}")
+            if matches:
+                if source_path in matches:
+                    return None
+                return matches[0]
             if parent_slash:
                 hit = _first_other(index.get(f"{anc}/{parent_slash}"), source_path)
                 if hit:
@@ -356,9 +358,11 @@ def _resolve_import(
 
     # 3. Direct or dotted internal module match (Python, Java, C#, PHP, Rust, Go)
     for candidate_key in (imp, normalized, _strip_ext(normalized)):
-        hit = _first_other(index.get(candidate_key), source_path)
-        if hit:
-            return hit
+        matches = index.get(candidate_key)
+        if matches:
+            if source_path in matches:
+                return None
+            return matches[0]
 
     # 4. Prefix match for Python/Rust "from pkg.mod import Symbol" or crate::foo::Bar
     if "." in imp:

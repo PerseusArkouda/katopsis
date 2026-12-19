@@ -198,6 +198,7 @@ _DOC_EXTENSIONS: frozenset[str] = frozenset({".md", ".mdx", ".rst", ".txt", ".ad
 
 
 def _is_test_path(rel_path: str) -> bool:
+    orig_name = os.path.basename(rel_path)
     lower = rel_path.lower()
     parts = lower.split("/")
     name = parts[-1]
@@ -207,7 +208,8 @@ def _is_test_path(rel_path: str) -> bool:
         return True
     return (
         name.startswith("test_")
-        or name.endswith(("_test.py", "_test.go", "test.java", "tests.cs"))
+        or name.endswith(("_test.py", "_test.go"))
+        or orig_name.endswith(("Test.java", "Tests.java", "Test.cs", "Tests.cs"))
         or ".test." in name
         or ".spec." in name
     )

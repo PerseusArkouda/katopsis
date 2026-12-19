@@ -52,3 +52,41 @@ def test_custom_python_source_root_submodules_and_lazy_imports(tmp_path: Path) -
     spec_rec = next(f for f in cmap.files if f.rel_path == "specs/architecture.md")
     assert spec_rec.is_test is False
     assert spec_rec.role == "docs"
+
+
+def test_v021_self_import_venv_ci_and_java_suffix(tmp_path: Path) -> None:
+    app = tmp_path / "metis_toolbox"
+    (app / "tools").mkdir(parents=True)
+    (tmp_path / "java_src").mkdir()
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
+
+    (app / "tools" / "__init__.py").write_text("", encoding="utf-8")
+    (app / "tools" / "artemis.py").write_text(
+        "from tools import artemis as self\n\ndef run():\n    return self\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "java_src" / "latest.java").write_text("class latest {}\n", encoding="utf-8")
+    (tmp_path / "java_src" / "ArtemisTest.java").write_text("class ArtemisTest {}\n", encoding="utf-8")
+    (tmp_path / ".github" / "workflows" / "ci.yml").write_text(
+        "name: CI\njobs:\n  test:\n    steps:\n"
+        "      - name: Run tests\n"
+        "        working-directory: metis_toolbox\n"
+        "        run: .\\.venv\\Scripts\\python.exe -m unittest discover -s tests\n",
+        encoding="utf-8",
+    )
+
+    cmap = scan_codebase(ScanConfig(root=tmp_path, include_git=False))
+    assert ("metis_toolbox/tools/artemis.py", "metis_toolbox/tools/__init__.py") not in set(
+        cmap.dependency_edges
+    )
+
+    latest_rec = next(f for f in cmap.files if f.rel_path == "java_src/latest.java")
+    test_rec = next(f for f in cmap.files if f.rel_path == "java_src/ArtemisTest.java")
+    assert latest_rec.is_test is False
+    assert test_rec.is_test is True
+
+    ci_matches = [
+        (cmd, desc) for cmd, desc in cmap.stack.commands.items() if "unittest discover" in cmd
+    ]
+    assert len(ci_matches) == 1
+    assert "dir: metis_toolbox" in ci_matches[0][1]

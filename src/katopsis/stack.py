@@ -299,7 +299,7 @@ def _parse_pom_xml(path: Path, frameworks: set[str], commands: dict[str, str]) -
 
 _CI_CMD_RE = re.compile(
     r"^(?:"
-    r"(?:python3?|py)\s+(?:-(?!m\b)[A-Za-z0-9_]+(?:\s+[^-\s]+)?\s+)*-m\s+(?:pytest|unittest|ruff|mypy|flake8)\b"
+    r"(?:(?:[A-Za-z]:)?[\w./\\-]+[/\\])?(?:python3?(?:\.exe)?|py(?:\.exe)?)\s+(?:-(?!m\b)[A-Za-z0-9_]+(?:\s+[^-\s]+)?\s+)*-m\s+(?:pytest|unittest|ruff|mypy|flake8)\b"
     r"|pytest\b"
     r"|ruff\s+check\b"
     r"|mypy\b"
@@ -319,11 +319,17 @@ def _parse_github_workflow(path: Path, commands: dict[str, str]) -> None:
     raw = _read_text(path)
     if not raw:
         return
-    candidates: list[str] = []
+    candidates: list[tuple[str, str]] = []
     lines = raw.splitlines()
+    step_wd = ""
     i = 0
     while i < len(lines):
         line = lines[i]
+        if re.match(r"^\s*-\s+", line):
+            step_wd = ""
+        m_wd = re.match(r"^\s*(?:-\s+)?working-directory\s*:\s*(.+)$", line)
+        if m_wd:
+            step_wd = m_wd.group(1).strip().strip("'\"")
         m = re.match(r"^(\s*)(?:-\s+)?run\s*:\s*(.*)$", line)
         if m:
             base_indent = len(m.group(1))
@@ -334,24 +340,25 @@ def _parse_github_workflow(path: Path, commands: dict[str, str]) -> None:
                     sub = lines[i]
                     if sub.strip() and (len(sub) - len(sub.lstrip(" "))) <= base_indent:
                         break
-                    candidates.append(sub.strip())
+                    candidates.append((sub.strip(), step_wd))
                     i += 1
                 continue
             if rest:
-                candidates.append(rest)
+                candidates.append((rest, step_wd))
         i += 1
 
     added = 0
-    for cand in candidates:
+    for cand, wd in candidates:
         if added >= 5 or "${{" in cand:
             continue
         cleaned = cand.split(" #", 1)[0].strip()
         if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {"'", '"'}:
             cleaned = cleaned[1:-1].strip()
+        label = f"CI workflow ({path.name}, dir: {wd})" if wd else f"CI workflow ({path.name})"
         for part in re.split(r"\s*(?:&&|\|\||;)\s*", cleaned):
             cmd = part.strip()
             if cmd and len(cmd) <= 120 and _CI_CMD_RE.match(cmd):
-                commands.setdefault(cmd, f"CI workflow ({path.name})")
+                commands.setdefault(cmd, label)
                 added += 1
                 if added >= 5:
                     break
