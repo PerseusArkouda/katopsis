@@ -117,7 +117,9 @@ def _extract_routes_from_decorators(
                     path_val = kw.value.value
                     break
 
-        if not path_val:
+        # HTTP route paths start with "/"; this rejects look-alikes such as
+        # unittest.mock's @patch("pkg.module.attr") or @cache.get("key").
+        if not path_val.startswith("/"):
             continue
 
         method = "ANY" if attr_name in {"route", "api_route"} else attr_name.upper()
@@ -220,7 +222,6 @@ class PythonAstExtractor(BaseExtractor):
                         exported=_is_exported(node.name),
                     )
                 )
-                routes.extend(_extract_routes_from_decorators(node, rel_path))
             elif isinstance(node, ast.Assign):
                 for target in node.targets:
                     if isinstance(target, ast.Name) and target.id.isupper() and len(target.id) > 1:
@@ -233,6 +234,12 @@ class PythonAstExtractor(BaseExtractor):
                                 exported=_is_exported(target.id),
                             )
                         )
+
+        # Decorator routes can live anywhere: app factories (create_app), registration
+        # helpers, class bodies, or if/try blocks. Symbols stay module-level only.
+        for stmt in _walk_statements(tree.body):
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                routes.extend(_extract_routes_from_decorators(stmt, rel_path))
 
         # Also catch Django urlpatterns path("...", view)
         for node in ast.walk(tree):
