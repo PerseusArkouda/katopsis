@@ -35,7 +35,7 @@ jobs:
             artifact: katopsis-macos-arm64
             ext: ""
             archive: tar.gz
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             artifact: katopsis-linux-x64
             ext: ""
             archive: tar.gz

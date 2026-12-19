@@ -4,6 +4,8 @@ import hmac
 import json
 import mimetypes
 import secrets
+import shutil
+import subprocess
 import sys
 import threading
 import webbrowser
@@ -46,7 +48,74 @@ STATIC_DIR = _resolve_static_dir()
 
 
 def _pick_folder_dialog(initial_dir: str) -> str | None:
-    """Open native OS folder picker if tkinter is available."""
+    """Open a thread-safe native OS folder picker (macOS/Linux/Windows)."""
+    resolved = str(Path(initial_dir).expanduser()) if initial_dir else ""
+
+    if sys.platform == "darwin":
+        # Tkinter/AppKit crashes off the main thread on macOS; osascript is thread-safe.
+        script = 'POSIX path of (choose folder with prompt "Select project folder")'
+        if resolved and Path(resolved).is_dir():
+            escaped = resolved.replace("\\", "\\\\").replace('"', '\\"')
+            script = (
+                'POSIX path of (choose folder with prompt "Select project folder" '
+                f'default location POSIX file "{escaped}")'
+            )
+        try:
+            proc = subprocess.run(
+                ["osascript", "-e", script],
+                capture_output=True,
+                text=True,
+                timeout=300,
+                check=False,
+            )
+            if proc.returncode == 0:
+                picked = proc.stdout.strip()
+                if len(picked) > 1:
+                    picked = picked.rstrip("/")
+                return picked or None
+            return None
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    if sys.platform.startswith("linux"):
+        if shutil.which("zenity"):
+            cmd = [
+                "zenity",
+                "--file-selection",
+                "--directory",
+                "--title=Select project folder",
+            ]
+            if resolved and Path(resolved).is_dir():
+                cmd.append(f"--filename={resolved.rstrip('/')}/")
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                    check=False,
+                )
+                if proc.returncode == 0:
+                    return proc.stdout.strip() or None
+                return None
+            except (OSError, subprocess.SubprocessError):
+                pass
+        elif shutil.which("kdialog"):
+            cmd = ["kdialog", "--getexistingdirectory", resolved or "."]
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                    check=False,
+                )
+                if proc.returncode == 0:
+                    return proc.stdout.strip() or None
+                return None
+            except (OSError, subprocess.SubprocessError):
+                pass
+
     try:
         import tkinter as tk
         from tkinter import filedialog
@@ -54,7 +123,7 @@ def _pick_folder_dialog(initial_dir: str) -> str | None:
         root = tk.Tk()
         root.withdraw()
         root.attributes("-topmost", True)
-        selected = filedialog.askdirectory(initialdir=initial_dir or ".")
+        selected = filedialog.askdirectory(initialdir=resolved or ".")
         root.destroy()
         return selected or None
     except Exception:  # noqa: BLE001

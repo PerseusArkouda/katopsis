@@ -61,8 +61,8 @@ Run `katopsis ui` (or double-click the standalone binary) to inspect your projec
 Grab the latest archive for your OS from the **[GitHub Releases](https://github.com/PerseusArkouda/katopsis/releases/latest)** page:
 
 - **Windows:** unzip `katopsis-windows-x64.zip` and double-click `katopsis.exe` to open the UI (or run `katopsis.exe scan .` in PowerShell).
-- **macOS:** extract `katopsis-macos-arm64.tar.gz` and run `./katopsis ui`.
-- **Linux:** extract `katopsis-linux-x64.tar.gz` and run `./katopsis ui`.
+- **macOS:** extract `katopsis-macos-arm64.tar.gz`, clear the Gatekeeper quarantine flag once (`xattr -d com.apple.quarantine ./katopsis`), and run `./katopsis ui` (or double-click `katopsis`).
+- **Linux:** extract `katopsis-linux-x64.tar.gz` and run `./katopsis ui` from a terminal.
 
 ### Option 2: Install from Source (Python 3.10+)
 
