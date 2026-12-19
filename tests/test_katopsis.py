@@ -185,3 +185,57 @@ def test_dart_package_imports_and_top_level_symbols(tmp_path: Path) -> None:
     prov = next(f for f in cmap.files if f.rel_path == "lib/data/providers.dart")
     names = {s.name for s in prov.symbols}
     assert {"dbProvider", "calcTotal"}.issubset(names)
+
+def test_python_routes_inside_functions_and_classes(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text(
+        "def create_app():\n"
+        "    app = Flask(__name__)\n"
+        "\n"
+        "    @app.route('/health', methods=['GET'])\n"
+        "    def health():\n"
+        "        return 'ok'\n"
+        "\n"
+        "    if ENABLE_ADMIN:\n"
+        "        @app.post('/admin/reset')\n"
+        "        def reset():\n"
+        "            return 'done'\n"
+        "    return app\n"
+        "\n"
+        "\n"
+        "def register_routes(server):\n"
+        "    @server.routes.post('/plugin/clear')\n"
+        "    async def clear(request):\n"
+        "        return None\n"
+        "\n"
+        "\n"
+        "class ItemViews:\n"
+        "    @router.get('/items/{item_id}')\n"
+        "    def read_item(self, item_id: int):\n"
+        "        return item_id\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "test_app.py").write_text(
+        "from unittest.mock import patch\n"
+        "\n"
+        "class TestApp:\n"
+        "    @patch('app.create_app', return_value=None)\n"
+        "    def test_create(self, mocked):\n"
+        "        pass\n",
+        encoding="utf-8",
+    )
+
+    cmap = scan_codebase(ScanConfig(root=tmp_path, include_git=False))
+    found = {(r.method, r.path, r.handler) for r in cmap.routes}
+
+    assert ("GET", "/health", "health") in found
+    assert ("POST", "/admin/reset", "reset") in found
+    assert ("POST", "/plugin/clear", "clear") in found
+    assert ("GET", "/items/{item_id}", "read_item") in found
+    # unittest.mock's @patch("dotted.path") is not an HTTP PATCH route.
+    assert not any(r.file == "test_app.py" for r in cmap.routes)
+    assert len(cmap.routes) == 4
+
+    # Nested handlers are routes, not new public symbols of the module.
+    app_file = next(f for f in cmap.files if f.rel_path == "app.py")
+    symbol_names = {s.name for s in app_file.symbols}
+    assert symbol_names == {"create_app", "register_routes", "ItemViews"}
