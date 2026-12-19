@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hmac
 import json
 import mimetypes
+import secrets
 import sys
 import threading
 import webbrowser
@@ -15,6 +17,8 @@ from katopsis import __version__
 from katopsis.budget import estimate_tokens
 from katopsis.engine import ScanConfig, scan_codebase
 from katopsis.renderer import render_json, render_markdown
+
+ALLOWED_SAVE_FILENAME = "AI_CODEBASE_MAP.md"
 
 
 def _resolve_static_dir() -> Path:
@@ -46,9 +50,63 @@ def _pick_folder_dialog(initial_dir: str) -> str | None:
 
 
 def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
+    resolved_initial = initial_path.resolve()
+    session_token = secrets.token_urlsafe(32)
+    scanned_dirs: set[Path] = {resolved_initial}
+    scanned_lock = threading.Lock()
+
     class KatopsisHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             return
+
+        def _allowed_hosts(self) -> set[str]:
+            bind_host, bind_port = self.server.server_address[:2]
+            return {
+                f"127.0.0.1:{bind_port}",
+                f"localhost:{bind_port}",
+                f"[::1]:{bind_port}",
+                f"{bind_host}:{bind_port}",
+            }
+
+        def _is_valid_host(self) -> bool:
+            host_header = (self.headers.get("Host") or "").strip().lower()
+            return host_header in self._allowed_hosts()
+
+        def _is_same_origin(self) -> bool:
+            origin = (self.headers.get("Origin") or "").strip().lower()
+            if origin:
+                allowed_origins = {f"http://{h}" for h in self._allowed_hosts()}
+                if origin not in allowed_origins:
+                    return False
+            fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+            return not (fetch_site and fetch_site not in {"same-origin", "none"})
+
+        def _has_valid_token(self) -> bool:
+            provided = (self.headers.get("X-Katopsis-Token") or "").strip()
+            return bool(provided) and hmac.compare_digest(provided, session_token)
+
+        def _authorize_api(self, require_json: bool = False) -> bool:
+            if not self._is_valid_host() or not self._is_same_origin():
+                self._send_json(
+                    {"ok": False, "error": "Forbidden cross-origin or invalid host request."},
+                    status=HTTPStatus.FORBIDDEN,
+                )
+                return False
+            if require_json:
+                ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+                if ctype != "application/json":
+                    self._send_json(
+                        {"ok": False, "error": "Content-Type must be application/json."},
+                        status=HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                    )
+                    return False
+            if not self._has_valid_token():
+                self._send_json(
+                    {"ok": False, "error": "Invalid or missing session token."},
+                    status=HTTPStatus.FORBIDDEN,
+                )
+                return False
+            return True
 
         def _send_json(self, payload: dict[str, Any], status: int = HTTPStatus.OK) -> None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -56,11 +114,15 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(body)
 
         def _read_json_body(self) -> dict[str, Any]:
-            length = int(self.headers.get("Content-Length", "0"))
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                return {}
             if length <= 0 or length > 2_000_000:
                 return {}
             raw = self.rfile.read(length)
@@ -70,34 +132,49 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
             except json.JSONDecodeError:
                 return {}
 
-        def _serve_static(self, rel_name: str) -> None:
+        def _serve_static(self, rel_name: str, inject_token: bool = False) -> None:
             safe_name = Path(rel_name).name
             target = (STATIC_DIR / safe_name).resolve()
             if not target.is_file() or target.parent != STATIC_DIR.resolve():
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             mime, _ = mimetypes.guess_type(str(target))
-            data = target.read_bytes()
+            if inject_token:
+                html = target.read_text(encoding="utf-8")
+                meta_tag = f'  <meta name="katopsis-token" content="{session_token}" />\n</head>'
+                html = html.replace("</head>", meta_tag, 1)
+                data = html.encode("utf-8")
+            else:
+                data = target.read_bytes()
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", f"{mime or 'application/octet-stream'}; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if inject_token:
+                self.send_header("X-Frame-Options", "DENY")
+                self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(data)
 
         def do_GET(self) -> None:
+            if not self._is_valid_host():
+                self.send_error(HTTPStatus.FORBIDDEN)
+                return
             parsed = urlparse(self.path)
             if parsed.path in {"/", "/index.html"}:
-                self._serve_static("index.html")
+                self._serve_static("index.html", inject_token=True)
                 return
             if parsed.path.startswith("/static/"):
                 self._serve_static(parsed.path[len("/static/") :])
                 return
             if parsed.path == "/api/info":
+                if not self._authorize_api():
+                    return
                 self._send_json(
                     {
                         "version": __version__,
-                        "initial_path": str(initial_path),
+                        "initial_path": str(resolved_initial),
                     }
                 )
                 return
@@ -105,16 +182,22 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
+            if not parsed.path.startswith("/api/"):
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            if not self._authorize_api(require_json=True):
+                return
+
             body = self._read_json_body()
 
             if parsed.path == "/api/pick-folder":
-                current = str(body.get("current_path") or initial_path)
+                current = str(body.get("current_path") or resolved_initial)
                 picked = _pick_folder_dialog(current)
                 self._send_json({"path": picked})
                 return
 
             if parsed.path == "/api/scan":
-                raw_path = str(body.get("path") or initial_path).strip()
+                raw_path = str(body.get("path") or resolved_initial).strip()
                 budget = int(body.get("budget") or 10_000)
                 include_git = bool(body.get("include_git", True))
                 ignores_raw = str(body.get("ignores") or "")
@@ -130,6 +213,8 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
                             include_git=include_git,
                         )
                     )
+                    with scanned_lock:
+                        scanned_dirs.add(target_dir)
                     md = render_markdown(cmap)
                     js = render_json(cmap)
                     self._send_json(
@@ -147,7 +232,7 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
 
             if parsed.path == "/api/save":
                 raw_path = str(body.get("path") or "").strip()
-                filename = str(body.get("filename") or "AI_CODEBASE_MAP.md").strip()
+                filename = str(body.get("filename") or ALLOWED_SAVE_FILENAME).strip()
                 content = str(body.get("content") or "")
                 if not raw_path or not content:
                     self._send_json(
@@ -155,11 +240,34 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
                         status=HTTPStatus.BAD_REQUEST,
                     )
                     return
+                if filename != ALLOWED_SAVE_FILENAME:
+                    self._send_json(
+                        {"ok": False, "error": f"Only {ALLOWED_SAVE_FILENAME} can be saved."},
+                        status=HTTPStatus.FORBIDDEN,
+                    )
+                    return
                 try:
                     target_dir = Path(raw_path).expanduser().resolve()
+                    with scanned_lock:
+                        is_allowed_dir = target_dir in scanned_dirs
+                    if not is_allowed_dir:
+                        self._send_json(
+                            {
+                                "ok": False,
+                                "error": "Target directory must be scanned before saving.",
+                            },
+                            status=HTTPStatus.FORBIDDEN,
+                        )
+                        return
                     if not target_dir.is_dir():
                         raise FileNotFoundError(f"Directory not found: {target_dir}")
-                    out_file = target_dir / Path(filename).name
+                    out_file = target_dir / ALLOWED_SAVE_FILENAME
+                    if out_file.is_symlink():
+                        self._send_json(
+                            {"ok": False, "error": "Refusing to overwrite a symbolic link."},
+                            status=HTTPStatus.FORBIDDEN,
+                        )
+                        return
                     out_file.write_text(content, encoding="utf-8", newline="\n")
                     self._send_json({"ok": True, "saved_to": str(out_file)})
                 except Exception as exc:  # noqa: BLE001

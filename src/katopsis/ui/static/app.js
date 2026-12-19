@@ -1,3 +1,14 @@
+function getSessionToken() {
+  const meta = document.querySelector('meta[name="katopsis-token"]');
+  return meta ? meta.getAttribute("content") || "" : "";
+}
+
+function apiHeaders(isJson = false) {
+  const headers = { "X-Katopsis-Token": getSessionToken() };
+  if (isJson) headers["Content-Type"] = "application/json";
+  return headers;
+}
+
 const RECENT_KEY = "katopsis_recent_paths";
 
 const state = {
@@ -214,7 +225,7 @@ async function runScan() {
     const budget = Number($("budget-input").value);
     const res = await fetch("/api/scan", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: apiHeaders(true),
       signal: controller.signal,
       body: JSON.stringify({
         path,
@@ -275,7 +286,7 @@ async function runScan() {
 }
 
 async function init() {
-  const infoRes = await fetch("/api/info");
+  const infoRes = await fetch("/api/info", { headers: apiHeaders() });
   const info = await infoRes.json();
   $("version-badge").textContent = `v${info.version}`;
   $("path-input").value = info.initial_path || ".";
@@ -300,7 +311,7 @@ async function init() {
   $("browse-btn").addEventListener("click", async () => {
     const res = await fetch("/api/pick-folder", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: apiHeaders(true),
       body: JSON.stringify({ current_path: $("path-input").value }),
     });
     const data = await res.json();
@@ -328,7 +339,7 @@ async function init() {
   $("save-btn").addEventListener("click", async () => {
     const res = await fetch("/api/save", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: apiHeaders(true),
       body: JSON.stringify({
         path: $("path-input").value,
         filename: "AI_CODEBASE_MAP.md",

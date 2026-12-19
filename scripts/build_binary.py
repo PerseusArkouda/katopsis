@@ -21,6 +21,7 @@ def main() -> None:
         f"--paths={root / 'src'}",
         f"--add-data={static_src}{sep}katopsis/ui/static",
         "--collect-submodules=katopsis",
+        "--copy-metadata=katopsis",
     ]
     PyInstaller.__main__.run(args)
 
