@@ -53,8 +53,9 @@ src/katopsis/
 ├── storage.py         # Centralized OS state storage (katopsis_data/state.json)
 ├── i18n.py            # Built-in & drop-in JSON locale loader and AI language resolver
 ├── updater.py         # Opt-in GitHub Releases update checker
+├── hooks.py           # Built-in Git pre-commit hook installer (install/uninstall/status)
 ├── engine.py          # 5-stage pipeline orchestrator
-├── cli.py             # CLI commands: scan, check, ui, update, help
+├── cli.py             # CLI commands: scan, check, hook, ui, update, help
 └── ui/                # Offline cross-platform local web / pywebview UI
 ```
 

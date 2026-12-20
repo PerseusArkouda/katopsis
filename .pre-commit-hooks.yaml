@@ -1,0 +1,17 @@
+- id: katopsis-scan
+  name: Update AI_CODEBASE_MAP.md
+  description: Regenerate deterministic AI_CODEBASE_MAP.md using Katopsis before commit.
+  entry: katopsis scan .
+  language: python
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit]
+
+- id: katopsis-check
+  name: Check AI_CODEBASE_MAP.md drift
+  description: Fail if AI_CODEBASE_MAP.md is out of date with the repository.
+  entry: katopsis check .
+  language: python
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit, pre-push]

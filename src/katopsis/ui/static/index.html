@@ -246,6 +246,7 @@ katopsis scan .                  # Generate AI_CODEBASE_MAP.md
 katopsis scan . --lang el        # Add AI response language directive
 katopsis scan . --budget 6000    # Custom size budget
 katopsis check .                 # Verify map is up to date (CI)
+katopsis hook install .          # Auto-update map before every commit
 katopsis ui .                    # Launch standalone app window
 katopsis ui . --browser          # Launch in regular browser tab
 katopsis update                  # Opt-in check for newer releases</pre>
@@ -262,9 +263,15 @@ katopsis update                  # Opt-in check for newer releases</pre>
             <pre class="mini-code"># AGENTS.md / CLAUDE.md / .cursorrules
 Read AI_CODEBASE_MAP.md before exploring the repo. After structural changes (or before committing), run `katopsis scan .` to keep it up to date.
 
-# .git/hooks/pre-commit
-#!/bin/sh
-katopsis scan . &amp;&amp; git add AI_CODEBASE_MAP.md</pre>
+# Built-in Git pre-commit hook (safe with .gitignore &amp; existing hooks)
+katopsis hook install .
+
+# Or via the pre-commit framework (.pre-commit-config.yaml)
+repos:
+  - repo: https://github.com/PerseusArkouda/katopsis
+    rev: v0.4.7
+    hooks:
+      - id: katopsis-scan</pre>
           </article>
         </div>
       </div>

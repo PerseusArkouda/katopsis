@@ -87,6 +87,8 @@ Run `katopsis help` (or `katopsis help <command>`, e.g., `katopsis help scan`) a
 katopsis scan .                # Generate AI_CODEBASE_MAP.md
 katopsis scan . --lang el      # Include AI response language directive
 katopsis check .               # Verify map is up to date (CI / pre-commit)
+katopsis hook install .        # Auto-update map before every commit
+katopsis hook uninstall .      # Remove Katopsis pre-commit hook
 katopsis update                # Opt-in check for newer releases on GitHub
 ```
 
@@ -100,10 +102,18 @@ You never have to remember to open the UI or re-scan manually. Because scans tak
   ```markdown
   Read `AI_CODEBASE_MAP.md` before exploring the repo. After structural changes (or before committing), run `katopsis scan .` to keep the map up to date.
   ```
-- **Git `pre-commit` hook** (`.git/hooks/pre-commit`):
+- **Built-in Git `pre-commit` hook (1 command):**
   ```bash
-  #!/bin/sh
-  katopsis scan . && git add AI_CODEBASE_MAP.md
+  katopsis hook install .
+  ```
+  Works with both `pip install` and standalone `katopsis.exe` (use `--binary /path/to/katopsis.exe` to pin a specific binary path). It keeps existing hooks intact, uses LF line endings, only stages `AI_CODEBASE_MAP.md` when not in `.gitignore`, and can be removed anytime with `katopsis hook uninstall .`.
+- **`pre-commit` framework** (`.pre-commit-config.yaml`):
+  ```yaml
+  repos:
+    - repo: https://github.com/PerseusArkouda/katopsis
+      rev: v0.4.7
+      hooks:
+        - id: katopsis-scan   # or katopsis-check
   ```
 - **CI Drift Check:** Add `katopsis check .` to your workflow so pull requests fail if the map drifts out of sync.
 

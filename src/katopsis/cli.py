@@ -155,11 +155,51 @@ _CLI_EPILOG = """Examples:
   katopsis scan . --lang el        Include AI response language directive (Greek)
   katopsis scan . --budget 6000    Use a custom token budget
   katopsis check .                 Verify map is up to date (CI / pre-commit)
+  katopsis hook install .          Install pre-commit hook to keep map updated
   katopsis ui .                    Launch standalone Katopsis UI window
   katopsis ui . --browser          Launch UI in a regular browser tab
   katopsis update                  Opt-in check for newer GitHub releases
   katopsis help scan               Show detailed help for a specific command
 """
+
+
+def _cmd_hook(args: argparse.Namespace) -> int:
+    from katopsis.hooks import (
+        get_hook_status,
+        install_pre_commit_hook,
+        uninstall_pre_commit_hook,
+    )
+
+    action = args.hook_action
+    target = Path(args.path).resolve()
+    try:
+        if action == "install":
+            hook_path, status = install_pre_commit_hook(
+                target,
+                executable=args.binary or None,
+                budget=args.budget,
+                lang=args.lang,
+                extra_ignores=list(args.ignore or []),
+            )
+            print(f"{status.capitalize()} Katopsis pre-commit hook at {hook_path}")
+            return 0
+        if action == "uninstall":
+            hook_path, removed = uninstall_pre_commit_hook(target)
+            if removed:
+                print(f"Removed Katopsis pre-commit hook from {hook_path}")
+            else:
+                print(f"No Katopsis pre-commit hook found at {hook_path}")
+            return 0
+        if action == "status":
+            hook_path, installed = get_hook_status(target)
+            state = "installed" if installed else "not installed"
+            print(f"Katopsis pre-commit hook is {state} ({hook_path})")
+            return 0
+    except (RuntimeError, OSError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    args._hook_parser.print_help()
+    return 0
 
 
 def _cmd_help(args: argparse.Namespace) -> int:
@@ -195,6 +235,54 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common_scan_args(check_p)
     check_p.add_argument("-o", "--output", default="AI_CODEBASE_MAP.md", help="Map file to verify")
     check_p.set_defaults(func=_cmd_check)
+
+    hook_p = sub.add_parser(
+        "hook",
+        help="Install, inspect, or remove the Katopsis Git pre-commit hook",
+    )
+    hook_sub = hook_p.add_subparsers(dest="hook_action")
+
+    hook_install_p = hook_sub.add_parser(
+        "install",
+        help="Install or update the Git pre-commit hook to keep AI_CODEBASE_MAP.md fresh",
+    )
+    hook_install_p.add_argument("path", nargs="?", default=".", help="Target Git repository directory (default: .)")
+    hook_install_p.add_argument(
+        "--binary",
+        default="",
+        help="Explicit path to katopsis binary (e.g. C:/Users/You/Desktop/katopsis.exe)",
+    )
+    hook_install_p.add_argument(
+        "--budget",
+        type=int,
+        default=None,
+        help="Optional token budget passed to 'katopsis scan'",
+    )
+    hook_install_p.add_argument(
+        "--lang",
+        default="",
+        help="Optional AI response language code passed to 'katopsis scan'",
+    )
+    hook_install_p.add_argument(
+        "--ignore",
+        action="append",
+        default=[],
+        help="Additional glob pattern to ignore (repeatable)",
+    )
+
+    hook_uninstall_p = hook_sub.add_parser(
+        "uninstall",
+        help="Remove the Katopsis block from the Git pre-commit hook",
+    )
+    hook_uninstall_p.add_argument("path", nargs="?", default=".", help="Target Git repository directory (default: .)")
+
+    hook_status_p = hook_sub.add_parser(
+        "status",
+        help="Check whether the Katopsis Git pre-commit hook is installed",
+    )
+    hook_status_p.add_argument("path", nargs="?", default=".", help="Target Git repository directory (default: .)")
+
+    hook_p.set_defaults(func=_cmd_hook, _hook_parser=hook_p)
 
     ui_p = sub.add_parser("ui", help="Launch the cross-platform Katopsis local UI")
     ui_p.add_argument("path", nargs="?", default=None, help="Initial project directory (optional)")

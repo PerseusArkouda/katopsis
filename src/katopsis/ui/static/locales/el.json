@@ -107,6 +107,6 @@
   "guide_auto_title": "Αυτόματη Ενημέρωση Χάρτη (Χωρίς Χειροκίνητο Κόπο)",
   "guide_auto_p": "Δεν χρειάζεται να θυμάσαι να ανοίγεις το UI κάθε τόσο. Επειδή η σάρωση διαρκεί <1 δευτερόλεπτο χωρίς background daemon ή MCP server, κρατάς το AI_CODEBASE_MAP.md μόνιμα ενημερωμένο με μία γραμμή:",
   "guide_auto_li1": "Κανόνας στον AI Agent: Πρόσθεσε μία γραμμή στο AGENTS.md, CLAUDE.md ή .cursorrules ώστε ο agent να τρέχει katopsis scan . πριν από κάθε commit.",
-  "guide_auto_li2": "Git pre-commit hook: Τρέχει αυτόματα katopsis scan . και κάνει git add AI_CODEBASE_MAP.md σε κάθε commit.",
+  "guide_auto_li2": "Git pre-commit hook: Τρέξε katopsis hook install . (ή χρησιμοποίησε το .pre-commit-hooks.yaml) ώστε το AI_CODEBASE_MAP.md να ενημερώνεται αυτόματα σε κάθε commit, σεβόμενο το .gitignore και τα υπάρχοντα hooks.",
   "guide_auto_li3": "CI Drift Check: Τρέξε katopsis check . στο CI ώστε τα pull requests να αποτυγχάνουν αν ο χάρτης μείνει πίσω."
 }

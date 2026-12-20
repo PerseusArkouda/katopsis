@@ -111,6 +111,12 @@ katopsis scan . --format json --stdout
 # Verify AI_CODEBASE_MAP.md is up to date (exits 1 on drift — ideal for CI/pre-commit)
 katopsis check .
 
+# Install / manage the Git pre-commit hook (auto-updates map before every commit)
+katopsis hook install .
+katopsis hook install . --binary /path/to/katopsis.exe --lang el
+katopsis hook status .
+katopsis hook uninstall .
+
 # Opt-in check for newer releases on GitHub (never runs during scan/check)
 katopsis update
 katopsis update --apply
@@ -126,10 +132,18 @@ You never have to remember to open the UI or re-scan manually. Because scans tak
   ```markdown
   Read `AI_CODEBASE_MAP.md` before exploring the repo. After structural changes (or before committing), run `katopsis scan .` to keep the map up to date.
   ```
-- **Git `pre-commit` hook** (`.git/hooks/pre-commit`):
+- **Built-in Git `pre-commit` hook (1 command):**
   ```bash
-  #!/bin/sh
-  katopsis scan . && git add AI_CODEBASE_MAP.md
+  katopsis hook install .
+  ```
+  Automatically detects standalone binaries (e.g., `katopsis.exe`), uses LF line endings, preserves any existing `pre-commit` hook, skips cleanly if the binary moves, and stages `AI_CODEBASE_MAP.md` only when it is not ignored by `.gitignore`. You can pass `--binary /path/to/katopsis.exe`, `--lang el`, `--budget 6000`, or `--ignore ...`, check with `katopsis hook status .`, and remove cleanly with `katopsis hook uninstall .`.
+- **`pre-commit` framework** (`.pre-commit-config.yaml`):
+  ```yaml
+  repos:
+    - repo: https://github.com/PerseusArkouda/katopsis
+      rev: v0.4.7
+      hooks:
+        - id: katopsis-scan   # or katopsis-check
   ```
 - **CI Drift Check:** Add `katopsis check .` to your workflow so pull requests fail if the map drifts out of sync.
 
