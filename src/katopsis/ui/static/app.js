@@ -10,6 +10,7 @@ function apiHeaders(isJson = false) {
 }
 
 const RECENT_KEY = "katopsis_recent_paths";
+const LANG_KEY = "katopsis_lang";
 
 const state = {
   markdown: "",
@@ -17,9 +18,55 @@ const state = {
   data: null,
   scanSeq: 0,
   scanController: null,
+  locales: {},
+  lang: "en",
+  userLocalesDir: "",
+  appWindow: false,
 };
 
 const $ = (id) => document.getElementById(id);
+
+function t(key, vars = {}) {
+  const pack = state.locales[state.lang] || state.locales.en || {};
+  const fallback = state.locales.en || {};
+  let text = pack[key] ?? fallback[key] ?? key;
+  for (const [k, v] of Object.entries(vars)) {
+    text = text.replaceAll(`{${k}}`, String(v));
+  }
+  return text;
+}
+
+function applyTranslations() {
+  document.documentElement.lang = state.lang;
+  document.title = t("page_title");
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.getAttribute("data-i18n");
+    if (!key) return;
+    if (el.id === "md-output" && state.markdown) return;
+    el.textContent = t(key);
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+    const key = el.getAttribute("data-i18n-placeholder");
+    if (key) el.setAttribute("placeholder", t(key));
+  });
+  document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+    const key = el.getAttribute("data-i18n-title");
+    if (key) el.setAttribute("title", t(key));
+  });
+
+  renderRecentPaths();
+  if (state.data) {
+    renderChips(
+      "lang-list",
+      (state.data.stack.languages || []).slice(0, 6).map(([l, , p]) => `${l} ${p}%`)
+    );
+    renderChips("fw-list", state.data.stack.frameworks);
+    renderChips("inst-list", state.data.stack.instruction_files);
+    renderArchitecture(state.data);
+    renderSymbols($("symbol-filter").value);
+  }
+}
 
 function setStatus(msg, kind = "") {
   const el = $("status-msg");
@@ -37,15 +84,23 @@ function getRecentPaths() {
   }
 }
 
-function saveRecentPath(path) {
-  if (!path) return;
-  const list = [path, ...getRecentPaths().filter((p) => p !== path)].slice(0, 5);
+function setRecentPaths(list) {
   try {
     localStorage.setItem(RECENT_KEY, JSON.stringify(list));
   } catch {
     // Ignore storage quota errors
   }
   renderRecentPaths();
+}
+
+function saveRecentPath(path) {
+  if (!path) return;
+  const list = [path, ...getRecentPaths().filter((p) => p !== path)].slice(0, 5);
+  setRecentPaths(list);
+}
+
+function removeRecentPath(path) {
+  setRecentPaths(getRecentPaths().filter((p) => p !== path));
 }
 
 function renderRecentPaths() {
@@ -59,17 +114,34 @@ function renderRecentPaths() {
   }
   wrap.hidden = false;
   for (const p of paths) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "chip clickable";
+    const chip = document.createElement("span");
+    chip.className = "chip recent-chip";
+
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "recent-open";
     const parts = p.replace(/\\/g, "/").split("/").filter(Boolean);
-    btn.textContent = parts[parts.length - 1] || p;
-    btn.title = p;
-    btn.addEventListener("click", () => {
+    openBtn.textContent = parts[parts.length - 1] || p;
+    openBtn.title = p;
+    openBtn.addEventListener("click", () => {
       $("path-input").value = p;
       runScan();
     });
-    container.appendChild(btn);
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "recent-remove";
+    removeBtn.textContent = "×";
+    removeBtn.title = t("btn_remove_recent");
+    removeBtn.setAttribute("aria-label", t("btn_remove_recent"));
+    removeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      removeRecentPath(p);
+    });
+
+    chip.appendChild(openBtn);
+    chip.appendChild(removeBtn);
+    container.appendChild(chip);
   }
 }
 
@@ -85,7 +157,7 @@ function renderChips(containerId, items) {
   if (!items || items.length === 0) {
     const span = document.createElement("span");
     span.className = "muted";
-    span.textContent = "None detected";
+    span.textContent = t("none_detected");
     el.appendChild(span);
     return;
   }
@@ -122,7 +194,7 @@ function renderArchitecture(data) {
     const td = document.createElement("td");
     td.colSpan = 4;
     td.className = "muted";
-    td.textContent = "No internal dependency hubs detected";
+    td.textContent = t("no_hubs");
     tr.appendChild(td);
     hubsBody.appendChild(tr);
   }
@@ -137,7 +209,7 @@ function renderArchitecture(data) {
     const td = document.createElement("td");
     td.colSpan = 3;
     td.className = "muted";
-    td.textContent = "No cross-folder links detected";
+    td.textContent = t("no_layers");
     tr.appendChild(td);
     layersBody.appendChild(tr);
   }
@@ -188,7 +260,7 @@ function renderSymbols(filter = "") {
     strong.textContent = f.rel_path;
     const meta = document.createElement("span");
     meta.className = "muted";
-    meta.textContent = `${f.language} · ${f.loc} lines · importance ${f.centrality}`;
+    meta.textContent = `${f.language} · ${f.loc} ${t("sym_lines")} · ${t("sym_importance")} ${f.centrality}`;
     header.appendChild(strong);
     header.appendChild(meta);
     card.appendChild(header);
@@ -208,7 +280,7 @@ function renderSymbols(filter = "") {
 async function runScan() {
   const path = $("path-input").value.trim();
   if (!path) {
-    setStatus("Enter or browse to a project folder first.", "err");
+    setStatus(t("status_enter_folder"), "err");
     return;
   }
   if (state.scanController) {
@@ -219,7 +291,7 @@ async function runScan() {
   state.scanController = controller;
 
   $("scan-btn").disabled = true;
-  setStatus(`Scanning ${path}...`);
+  setStatus(t("status_scanning", { path }));
 
   try {
     const budget = Number($("budget-input").value);
@@ -232,12 +304,13 @@ async function runScan() {
         budget,
         ignores: $("ignores-input").value,
         include_git: $("git-input").checked,
+        lang: state.lang,
       }),
     });
     const payload = await res.json();
     if (seq !== state.scanSeq) return;
     if (!res.ok || !payload.ok) {
-      throw new Error(payload.error || "Scan failed");
+      throw new Error(payload.error || t("status_scan_failed"));
     }
 
     state.markdown = payload.markdown;
@@ -273,7 +346,7 @@ async function runScan() {
     renderArchitecture(state.data);
     renderSymbols($("symbol-filter").value);
 
-    setStatus(`Ready — scanned ${state.data.total_files.toLocaleString()} files.`, "ok");
+    setStatus(t("status_ready", { count: state.data.total_files.toLocaleString() }), "ok");
   } catch (err) {
     if (err.name === "AbortError" || seq !== state.scanSeq) return;
     setStatus(err.message, "err");
@@ -285,12 +358,107 @@ async function runScan() {
   }
 }
 
+async function initLocales() {
+  try {
+    const res = await fetch("/api/locales", { headers: apiHeaders() });
+    const data = await res.json();
+    if (data.ok && data.locales) {
+      state.locales = data.locales;
+      state.userLocalesDir = data.user_locales_dir || "";
+    }
+  } catch {
+    state.locales = {};
+  }
+
+  const select = $("lang-select");
+  select.innerHTML = "";
+  const codes = Object.keys(state.locales).sort((a, b) => {
+    if (a === "en") return -1;
+    if (b === "en") return 1;
+    return a.localeCompare(b);
+  });
+
+  for (const code of codes) {
+    const meta = state.locales[code]._meta || { code, name: code.toUpperCase() };
+    const opt = document.createElement("option");
+    opt.value = code;
+    opt.textContent = meta.name;
+    select.appendChild(opt);
+  }
+
+  let savedLang = "";
+  try {
+    savedLang = localStorage.getItem(LANG_KEY) || "";
+  } catch {
+    savedLang = "";
+  }
+
+  const browserLang = (navigator.language || "en").split("-")[0].toLowerCase();
+  if (savedLang && state.locales[savedLang]) {
+    state.lang = savedLang;
+  } else if (state.locales[browserLang]) {
+    state.lang = browserLang;
+  } else {
+    state.lang = "en";
+  }
+
+  select.value = state.lang;
+  if ($("locales-dir-box")) {
+    $("locales-dir-box").textContent = state.userLocalesDir || "~/.katopsis/locales";
+  }
+  applyTranslations();
+}
+
 async function init() {
   const infoRes = await fetch("/api/info", { headers: apiHeaders() });
   const info = await infoRes.json();
   $("version-badge").textContent = `v${info.version}`;
   $("path-input").value = info.initial_path || ".";
-  renderRecentPaths();
+  state.appWindow = Boolean(info.app_window);
+
+  await initLocales();
+
+  if (state.appWindow) {
+    window.addEventListener("pagehide", () => {
+      fetch("/api/shutdown", {
+        method: "POST",
+        headers: apiHeaders(true),
+        body: "{}",
+        keepalive: true,
+      }).catch(() => {});
+    });
+  }
+
+  $("lang-select").addEventListener("change", (e) => {
+    state.lang = e.target.value;
+    try {
+      localStorage.setItem(LANG_KEY, state.lang);
+    } catch {
+      // Ignore storage quota errors
+    }
+    applyTranslations();
+    if (state.data) runScan();
+  });
+
+  $("recent-clear-btn").addEventListener("click", () => {
+    setRecentPaths([]);
+  });
+
+  $("download-locale-btn").addEventListener("click", () => {
+    const enPack = state.locales.en || {};
+    const blob = new Blob([JSON.stringify(enPack, null, 2) + "\n"], {
+      type: "application/json;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "en.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setStatus(t("status_downloaded_template"), "ok");
+  });
 
   $("budget-input").addEventListener("input", (e) => {
     const val = Number(e.target.value);
@@ -327,24 +495,27 @@ async function init() {
     const btn = $("update-btn");
     const link = $("update-link");
     btn.disabled = true;
-    setStatus("Checking GitHub for updates...");
+    setStatus(t("status_checking_updates"));
     try {
       const res = await fetch("/api/check-update", { headers: apiHeaders() });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || "Update check failed");
+        throw new Error(data.error || t("status_update_failed"));
       }
       if (data.update_available) {
         link.href = data.release_url;
-        link.textContent = `Get v${data.latest_version}`;
+        link.textContent = `v${data.latest_version}`;
         link.hidden = false;
         setStatus(
-          `Update available: v${data.current_version} -> v${data.latest_version}.`,
+          t("status_update_available", {
+            current: data.current_version,
+            latest: data.latest_version,
+          }),
           "ok"
         );
       } else {
         link.hidden = true;
-        setStatus(`You are up to date (v${data.current_version}).`, "ok");
+        setStatus(t("status_up_to_date", { current: data.current_version }), "ok");
       }
     } catch (err) {
       setStatus(err.message, "err");
@@ -354,16 +525,14 @@ async function init() {
   });
 
   $("prompt-btn").addEventListener("click", async () => {
-    const promptText =
-      "Here is the deterministic codebase map for my project. Use it as ground truth to understand the architecture, files, routes, and commands before answering my request:\n\n" +
-      state.markdown;
+    const promptText = t("ai_prompt_prefix") + "\n\n" + state.markdown;
     await navigator.clipboard.writeText(promptText);
-    setStatus("Copied ready-to-paste AI prompt + map to clipboard.", "ok");
+    setStatus(t("status_copied_prompt"), "ok");
   });
 
   $("copy-btn").addEventListener("click", async () => {
     await navigator.clipboard.writeText(state.markdown);
-    setStatus("Copied AI_CODEBASE_MAP.md to clipboard.", "ok");
+    setStatus(t("status_copied_md"), "ok");
   });
 
   $("save-btn").addEventListener("click", async () => {
@@ -378,9 +547,9 @@ async function init() {
     });
     const data = await res.json();
     if (data.ok) {
-      setStatus(`Saved to ${data.saved_to}`, "ok");
+      setStatus(t("status_saved", { path: data.saved_to }), "ok");
     } else {
-      setStatus(data.error || "Save failed", "err");
+      setStatus(data.error || t("status_save_failed"), "err");
     }
   });
 

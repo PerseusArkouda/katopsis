@@ -6,9 +6,9 @@
 
 **Deterministic, zero-dependency codebase context mapper for AI coding agents.**
 
-Generates a compact, ground-truth `AI_CODEBASE_MAP.md` offline in under a second — via CLI or built-in local UI.
+Generates a compact, ground-truth `AI_CODEBASE_MAP.md` offline in under a second — via CLI or built-in standalone local UI.
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)]([https://www.python.org/downloads/](https://www.python.org/downloads/))
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#why-katopsis)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey.svg)](LICENSE)
 [![Latest Release](https://img.shields.io/github/v/release/PerseusArkouda/katopsis)](https://github.com/PerseusArkouda/katopsis/releases/latest)
@@ -29,7 +29,7 @@ Katopsis scans any repository (**Python, TypeScript/JS, PHP/Laravel, Flutter/Dar
 
 ## Visual Local UI
 
-Run `katopsis ui` (or double-click the standalone binary) to inspect your project, adjust token budgets, copy a ready-to-paste AI prompt, or explore dependency hubs visually — 100% offline.
+Run `katopsis ui` (or double-click the standalone binary) to launch a clean standalone app window — inspect your project, adjust token budgets, switch UI & AI response language, manage recent projects, copy a ready-to-paste AI prompt, or explore dependency hubs visually — 100% offline.
 
 ![Katopsis Local UI — Codebase Map & Project Snapshot](docs/assets/ui-map.png)
 
@@ -49,8 +49,9 @@ Run `katopsis ui` (or double-click the standalone binary) to inspect your projec
 - **Zero Required Dependencies:** Pure Python 3.10+ standard library core. Fast enough for pre-commit hooks, CI drift checks, and 2,000+ file monorepos.
 - **Adaptive Token Budget:** Automatically scales detail (`full`, `balanced`, `hierarchical`) and collapses repeated versioned sibling files (e.g., `pane-v7..v20`) so critical modules stay visible even under tight budgets.
 - **Stack-, Route- & Graph-Aware:** Detects languages, frameworks, monorepo workspaces, verified scripts/commands, HTTP routes (FastAPI, Flask, Django, Express, Next.js App Router, Laravel, Spring, Gin, Axum, ASP.NET), and production-only dependency hubs (`tsconfig.json` aliases, PHP PSR-4, Dart `package:` imports, Python/JS/Rust/Go imports).
+- **Multi-Language UI & AI Response Directive:** Built-in English and Greek UI plus drop-in JSON translation auto-discovery. Selecting a non-English language (or passing `--lang`) automatically embeds an `AI Response Language` directive in `AI_CODEBASE_MAP.md` so AI assistants reply in your language while keeping code identifiers verbatim.
 - **Respects Your Rules:** Never modifies or replaces `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`. Links to them at the top of the map as authoritative instructions.
-- **Cross-Platform CLI + UI:** Works identically on Windows, macOS, and Linux, with prebuilt standalone executables and an optional native `--desktop` window.
+- **Cross-Platform CLI + Standalone UI:** Works identically on Windows, macOS, and Linux, launching in a clean Chromium `--app` window (zero extra dependencies, automatic browser fallback) or via optional `--desktop` pywebview mode.
 
 ---
 
@@ -60,7 +61,7 @@ Run `katopsis ui` (or double-click the standalone binary) to inspect your projec
 
 Grab the latest archive for your OS from the **[GitHub Releases](https://github.com/PerseusArkouda/katopsis/releases/latest)** page:
 
-- **Windows:** unzip `katopsis-windows-x64.zip` and double-click `katopsis.exe` to open the UI (or run `katopsis.exe scan .` in PowerShell).
+- **Windows:** unzip `katopsis-windows-x64.zip` and double-click `katopsis.exe` to open the standalone UI (or run `katopsis.exe scan .` in PowerShell).
 - **macOS:** extract `katopsis-macos-arm64.tar.gz`, clear the Gatekeeper quarantine flag once (`xattr -d com.apple.quarantine ./katopsis`), and run `./katopsis ui` (or double-click `katopsis`).
 - **Linux:** extract `katopsis-linux-x64.tar.gz` and run `./katopsis ui` from a terminal.
 
@@ -72,7 +73,7 @@ cd katopsis
 pip install -e .
 ```
 
-_(Optional native desktop window: `pip install -e ".[desktop]"`)_
+*(Optional native pywebview window: `pip install -e ".[desktop]"`)*
 
 ---
 
@@ -81,8 +82,9 @@ _(Optional native desktop window: `pip install -e ".[desktop]"`)_
 ### Visual UI
 
 ```bash
-katopsis ui              # Launch local web UI in your browser
-katopsis ui --desktop    # Launch in a native desktop window (requires .[desktop])
+katopsis ui              # Launch in a clean standalone app window (auto-falls back to browser)
+katopsis ui --browser    # Launch in a regular browser tab
+katopsis ui --desktop    # Launch in a pywebview desktop window (requires .[desktop])
 ```
 
 See the **[User Guide](docs/USER_GUIDE.md)** for a jargon-free walkthrough.
@@ -90,8 +92,15 @@ See the **[User Guide](docs/USER_GUIDE.md)** for a jargon-free walkthrough.
 ### Command Line & CI
 
 ```bash
+# Show all commands and usage examples
+katopsis help
+katopsis help scan
+
 # Generate AI_CODEBASE_MAP.md in the current project
 katopsis scan .
+
+# Include an AI response language directive (e.g. Greek, German, Spanish)
+katopsis scan . --lang el
 
 # Custom token budget (default: 10000)
 katopsis scan /path/to/repo --budget 6000
@@ -109,16 +118,27 @@ katopsis update --apply
 
 ---
 
+## Custom Languages (Drop-In Translations)
+
+Katopsis ships with **English (`en`)** and **Greek (`el`)** out of the box, and automatically discovers any custom translation JSON file you add:
+
+1. Open the **Guide & Help** tab in the UI and click **Download `en.json` Template**.
+2. Ask your AI assistant to translate the values (keeping the JSON keys intact and updating `_meta.code`, `_meta.name`, and `_meta.ai_language_name`).
+3. Drop the file (e.g., `de.json`, `es.json`, `fr.json`) into `~/.katopsis/locales/` (or `locales/` next to `katopsis.exe` for portable use).
+4. Refresh the UI — your language appears automatically in the top-right selector, with automatic English fallback for any missing keys.
+
+---
+
 ## What Goes Into `AI_CODEBASE_MAP.md`?
 
-| Section                               | Contents                                                                                                                                                                            |
-| :------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1. Snapshot & Ground Rules**        | Git branch/HEAD/dirty status, file & LOC scale, active detail tier, filtered/omitted lockfiles, and pointers to human instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`). |
-| **2. Tech Stack & Commands**          | Language breakdown, frameworks, monorepo workspaces, manifests, and verified build/test/lint commands.                                                                              |
-| **3. Directory Topology**             | Path-compressed, role-annotated directory tree with automatic depth and breadth budgeting.                                                                                          |
-| **4. Entry Points, Routes & Symbols** | App entry points, HTTP/API routes with file & line numbers, and centrality-ranked exported symbols (with versioned sibling deduplication).                                          |
-| **5. Dependency Hubs & Flow**         | Production-only internal backbone files (excluding test/proof import inflation) and module/layer dependency flow.                                                                   |
-| **6. Recent Git Context**             | Working tree changes, recent commits, and meaningful churn hotspots (2+ touches).                                                                                                   |
+| Section | Contents |
+| :--- | :--- |
+| **1. Snapshot & Ground Rules** | Git branch/HEAD/dirty status, file & LOC scale, active detail tier, optional AI response language directive, filtered/omitted lockfiles, and pointers to human instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`). |
+| **2. Tech Stack & Commands** | Language breakdown, frameworks, monorepo workspaces, manifests, and verified build/test/lint commands. |
+| **3. Directory Topology** | Path-compressed, role-annotated directory tree with automatic depth and breadth budgeting. |
+| **4. Entry Points, Routes & Symbols** | App entry points, HTTP/API routes with file & line numbers, and centrality-ranked exported symbols (with versioned sibling deduplication). |
+| **5. Dependency Hubs & Flow** | Production-only internal backbone files (excluding test/proof import inflation) and module/layer dependency flow. |
+| **6. Recent Git Context** | Working tree changes, recent commits, and meaningful churn hotspots (2+ touches). |
 
 ---
 
@@ -133,7 +153,7 @@ katopsis update --apply
 
 ## Contributing
 
-Contributions are welcome — especially new language extractors, framework route detectors, and UI improvements. Read **[CONTRIBUTING.md](CONTRIBUTING.md)** to get started.
+Contributions are welcome — especially new language extractors, framework route detectors, UI improvements, and locale translations. Read **[CONTRIBUTING.md](CONTRIBUTING.md)** to get started.
 
 ## License
 

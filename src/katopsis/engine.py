@@ -9,6 +9,7 @@ from katopsis.discovery import discover_files_detailed
 from katopsis.extractors import extract_file
 from katopsis.git_info import collect_git_context
 from katopsis.graph import build_dependency_graph
+from katopsis.i18n import resolve_ai_language
 from katopsis.models import CodebaseMap, FileRecord, GitContext, RouteInfo
 from katopsis.stack import detect_stack
 
@@ -21,6 +22,7 @@ class ScanConfig:
     extra_ignores: set[str] = field(default_factory=set)
     include_git: bool = True
     workers: int | None = None
+    lang: str = ""
 
 
 def scan_codebase(config: ScanConfig) -> CodebaseMap:
@@ -78,4 +80,5 @@ def scan_codebase(config: ScanConfig) -> CodebaseMap:
         entrypoints=entrypoints,
         routes=routes,
         omitted_files=omitted_files,
+        ai_language=resolve_ai_language(config.lang),
     )

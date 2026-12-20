@@ -3,6 +3,7 @@ from __future__ import annotations
 import hmac
 import json
 import mimetypes
+import os
 import secrets
 import shutil
 import subprocess
@@ -18,6 +19,7 @@ from urllib.parse import urlparse
 from katopsis import __version__
 from katopsis.budget import estimate_tokens
 from katopsis.engine import ScanConfig, scan_codebase
+from katopsis.i18n import get_primary_user_locales_dir, load_locales
 from katopsis.renderer import render_json, render_markdown
 from katopsis.updater import check_for_update
 
@@ -130,11 +132,100 @@ def _pick_folder_dialog(initial_dir: str) -> str | None:
         return None
 
 
-def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
+def _find_chromium_binary() -> str | None:
+    """Locate an installed Chromium-based browser that supports --app= mode."""
+    if sys.platform == "win32":
+        for name in ("msedge", "chrome", "brave", "chromium"):
+            found = shutil.which(name)
+            if found:
+                return found
+        roots = [
+            os.environ.get("PROGRAMFILES", ""),
+            os.environ.get("PROGRAMFILES(X86)", ""),
+            os.environ.get("LOCALAPPDATA", ""),
+        ]
+        rel_paths = (
+            Path("Microsoft/Edge/Application/msedge.exe"),
+            Path("Google/Chrome/Application/chrome.exe"),
+            Path("BraveSoftware/Brave-Browser/Application/brave.exe"),
+        )
+        for base in roots:
+            if not base:
+                continue
+            for rel in rel_paths:
+                candidate = Path(base) / rel
+                if candidate.is_file():
+                    return str(candidate)
+        return None
+
+    if sys.platform == "darwin":
+        mac_paths = (
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        )
+        for candidate in mac_paths:
+            if Path(candidate).is_file():
+                return candidate
+        return None
+
+    for name in ("google-chrome", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _launch_app_window(url: str) -> bool:
+    """Open the UI in a standalone Chromium --app window; return False if unavailable."""
+    browser = _find_chromium_binary()
+    if not browser:
+        return False
+    profile_dir: Path | None = Path.home() / ".katopsis" / "app-profile"
+    try:
+        profile_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        profile_dir = None
+
+    cmd = [
+        browser,
+        f"--app={url}",
+        "--window-size=1360,860",
+        "--no-first-run",
+        "--no-default-browser-check",
+    ]
+    if profile_dir is not None:
+        cmd.append(f"--user-data-dir={profile_dir}")
+
+    try:
+        subprocess.Popen(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=(sys.platform != "win32"),
+        )
+        return True
+    except OSError:
+        return False
+
+
+def _make_handler(
+    initial_path: Path,
+    auto_shutdown: bool = False,
+) -> type[BaseHTTPRequestHandler]:
     resolved_initial = initial_path.resolve()
     session_token = secrets.token_urlsafe(32)
     scanned_dirs: set[Path] = {resolved_initial}
     scanned_lock = threading.Lock()
+    shutdown_lock = threading.Lock()
+    shutdown_timer: list[threading.Timer | None] = [None]
+
+    def _cancel_shutdown() -> None:
+        with shutdown_lock:
+            if shutdown_timer[0] is not None:
+                shutdown_timer[0].cancel()
+                shutdown_timer[0] = None
 
     class KatopsisHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -247,6 +338,7 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
                 return
             parsed = urlparse(self.path)
             if parsed.path in {"/", "/index.html"}:
+                _cancel_shutdown()
                 self._serve_static("index.html", inject_token=True)
                 return
             if parsed.path == "/favicon.ico":
@@ -258,10 +350,23 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
             if parsed.path == "/api/info":
                 if not self._authorize_api():
                     return
+                _cancel_shutdown()
                 self._send_json(
                     {
                         "version": __version__,
                         "initial_path": str(resolved_initial),
+                        "app_window": auto_shutdown,
+                    }
+                )
+                return
+            if parsed.path == "/api/locales":
+                if not self._authorize_api():
+                    return
+                self._send_json(
+                    {
+                        "ok": True,
+                        "locales": load_locales(),
+                        "user_locales_dir": str(get_primary_user_locales_dir()),
                     }
                 )
                 return
@@ -289,6 +394,18 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
 
             body = self._read_json_body()
 
+            if parsed.path == "/api/shutdown":
+                if auto_shutdown:
+                    with shutdown_lock:
+                        if shutdown_timer[0] is not None:
+                            shutdown_timer[0].cancel()
+                        timer = threading.Timer(2.0, self.server.shutdown)
+                        timer.daemon = True
+                        shutdown_timer[0] = timer
+                        timer.start()
+                self._send_json({"ok": True})
+                return
+
             if parsed.path == "/api/pick-folder":
                 current = str(body.get("current_path") or resolved_initial)
                 picked = _pick_folder_dialog(current)
@@ -301,6 +418,7 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
                 include_git = bool(body.get("include_git", True))
                 ignores_raw = str(body.get("ignores") or "")
                 extra_ignores = {p.strip() for p in ignores_raw.split(",") if p.strip()}
+                lang = str(body.get("lang") or "").strip()
 
                 try:
                     target_dir = Path(raw_path).expanduser().resolve()
@@ -310,6 +428,7 @@ def _make_handler(initial_path: Path) -> type[BaseHTTPRequestHandler]:
                             budget_tokens=budget,
                             extra_ignores=extra_ignores,
                             include_git=include_git,
+                            lang=lang,
                         )
                     )
                     with scanned_lock:
@@ -384,9 +503,11 @@ def run_ui(
     port: int = 8765,
     open_browser: bool = True,
     desktop: bool = False,
+    app_window: bool = True,
 ) -> None:
-    """Start the local Katopsis UI server (browser or optional pywebview desktop window)."""
-    handler_cls = _make_handler(initial_path.resolve())
+    """Start the local Katopsis UI server (app window, browser, or optional pywebview)."""
+    use_app_window = open_browser and not desktop and app_window and _find_chromium_binary() is not None
+    handler_cls = _make_handler(initial_path.resolve(), auto_shutdown=use_app_window)
     server = ThreadingHTTPServer((host, port), handler_cls)
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}"
@@ -412,7 +533,11 @@ def run_ui(
 
     print(f"Katopsis UI running at {url}  (Ctrl+C to stop)")
     if open_browser:
-        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+        def _open_ui() -> None:
+            if not (use_app_window and _launch_app_window(url)):
+                webbrowser.open(url)
+
+        threading.Timer(0.4, _open_ui).start()
 
     try:
         server.serve_forever()

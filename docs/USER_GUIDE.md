@@ -17,17 +17,19 @@ Katopsis scans your project folder and generates a single clean summary file cal
 
 ### 1. Open Katopsis
 - **Windows prebuilt binary:** Double-click `katopsis.exe`.
+- **macOS prebuilt binary:** Extract the archive, run `xattr -d com.apple.quarantine ./katopsis` once in Terminal, then double-click `katopsis` or run `./katopsis ui`.
 - **From terminal (Windows/macOS/Linux):**
 
 ```bash
-katopsis ui
+katopsis ui            # Opens in a clean standalone app window
+katopsis ui --browser  # Opens in a regular browser tab instead
 ```
 
-Your web browser will open automatically to the Katopsis interface.
+Katopsis launches automatically in its own standalone window (or falls back to your default web browser if no Chromium-based browser is installed).
 
 ### 2. Pick Your Project Folder
 - Click **Browse** and select your project folder (or paste the folder path).
-- Katopsis remembers your **Recent Projects** so you can switch between them with one click.
+- Katopsis remembers your **Recent Projects** so you can switch between them with one click. Click **`×`** on any chip to remove a single project, or **Clear** to reset the list.
 
 ### 3. Choose a Detail Level
 Pick one of the three presets:
@@ -38,7 +40,7 @@ Pick one of the three presets:
 Click **Scan Project**.
 
 ### 4. Use the Generated Map with Your AI
-You have two easy options in the top-right bar:
+You have three quick actions in the top-right bar:
 
 - **Using an AI coding editor (Cursor, Antigravity, Windsurf, Claude Code, Copilot):**
   Click **Save AI_CODEBASE_MAP.md**. This saves the map directly inside your project folder. Start your AI session by saying:
@@ -46,6 +48,22 @@ You have two easy options in the top-right bar:
 
 - **Using a web AI chat (ChatGPT, Claude, Gemini):**
   Click **Copy AI Prompt**. Paste it directly into a new chat, then type your question or task underneath.
+
+- **Need just the raw map?** Click **Copy Markdown**.
+
+---
+
+## Language & AI Response Directive
+
+Use the **Language selector** in the top-right utility area to switch the interface language (ships with **English** and **Ελληνικά** built in).
+
+When you select a non-English language — or run `katopsis scan . --lang el` from the CLI — Katopsis automatically adds an **AI Response Language** directive to Section 1 of `AI_CODEBASE_MAP.md`, so AI assistants reply in your language while keeping code identifiers, file paths, and commands verbatim.
+
+### Adding Your Own Language (Drop-In Translations)
+1. Open the **Guide & Help** tab and click **Download `en.json` Template**.
+2. Ask your AI assistant to translate the text values (keep the JSON keys unchanged and update `_meta.code`, `_meta.name`, and `_meta.ai_language_name`).
+3. Drop the file (e.g., `de.json`, `es.json`, `fr.json`) into the locales folder shown in **Guide & Help** (`~/.katopsis/locales/`, or `locales/` next to `katopsis.exe`).
+4. Refresh Katopsis — your language appears automatically in the selector, with English fallback for any missing keys.
 
 ---
 
@@ -57,7 +75,20 @@ You have two easy options in the top-right bar:
   - **Module / Layer Flow** shows how major folders connect to each other.
 - **`Symbols & Routes`:** A searchable directory of every API endpoint (like `POST /api/login`) and public function/class in your project.
 - **`Raw JSON`:** Structured data for developers and automation scripts.
-- **`Guide & Help`:** Built-in offline reference right inside the app.
+- **`Guide & Help`:** Built-in offline reference, CLI cheatsheet, and locale template download right inside the app.
+
+---
+
+## Command Line Quick Reference
+
+Run `katopsis help` (or `katopsis help <command>`, e.g., `katopsis help scan`) at any time to see all available commands and examples:
+
+```bash
+katopsis scan .                # Generate AI_CODEBASE_MAP.md
+katopsis scan . --lang el      # Include AI response language directive
+katopsis check .               # Verify map is up to date (CI / pre-commit)
+katopsis update                # Opt-in check for newer releases on GitHub
+```
 
 ---
 
@@ -68,6 +99,9 @@ No. Katopsis only writes `AI_CODEBASE_MAP.md` and links to your human instructio
 
 **Does Katopsis read my `.env` passwords or API keys?**
 No. Katopsis ignores `.env` files and only extracts variable names (never values) from template files like `.env.example`.
+
+**Does Katopsis connect to the internet?**
+Never during scans or startup. The only network request is the strictly opt-in **Check Updates** button (or `katopsis update` command).
 
 **When should I re-run Katopsis?**
 Whenever you add new features, create new folders/routes, or before starting a new AI coding session after big changes.

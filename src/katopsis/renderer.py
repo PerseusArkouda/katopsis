@@ -188,6 +188,18 @@ def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
     if cmap.stack.instruction_files:
         inst = ", ".join(f"`{p}`" for p in cmap.stack.instruction_files)
         snap_lines.append(f"- **Human Instructions (Authoritative — Read First):** {inst}")
+    if cmap.ai_language:
+        m_lang = re.match(r'^(.+?)\s*\(([^)]+)\)$', cmap.ai_language)
+        if m_lang:
+            lang_name, lang_code = m_lang.group(1).strip(), m_lang.group(2).strip()
+            lang_label = f'{lang_name} (`{lang_code}`)'
+        else:
+            lang_name = cmap.ai_language
+            lang_label = cmap.ai_language
+        snap_lines.append(
+            f'- **AI Response Language:** {lang_label} — respond to the user in '
+            f'{lang_name} while keeping code identifiers, file paths, and commands verbatim.'
+        )
     if cmap.omitted_files:
         shown_omitted = cmap.omitted_files[:12]
         omitted_str = ", ".join(f"`{p}`" for p in shown_omitted)

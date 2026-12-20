@@ -17,102 +17,116 @@
         <span id="version-badge" class="muted"></span>
       </div>
     </div>
-    <div class="actions">
-      <button id="update-btn" class="btn secondary" title="Check GitHub for a newer Katopsis release (opt-in)">
-        Check Updates
-      </button>
-      <a id="update-link" class="btn primary" hidden target="_blank" rel="noopener noreferrer">
-        Get Update
-      </a>
-      <button id="prompt-btn" class="btn secondary" disabled title="Copy a ready-to-paste prompt with the map for ChatGPT, Claude, or Gemini">
-        Copy AI Prompt
-      </button>
-      <button id="copy-btn" class="btn secondary" disabled title="Copy raw AI_CODEBASE_MAP.md">
-        Copy Markdown
-      </button>
-      <button id="save-btn" class="btn primary" disabled title="Save AI_CODEBASE_MAP.md inside the project folder">
-        Save AI_CODEBASE_MAP.md
-      </button>
+    <div class="topbar-right">
+      <div class="actions">
+        <button id="prompt-btn" class="btn secondary" disabled data-i18n="btn_copy_prompt" data-i18n-title="btn_copy_prompt_title" title="Copy a ready-to-paste prompt with the map for ChatGPT, Claude, or Gemini">
+          Copy AI Prompt
+        </button>
+        <button id="copy-btn" class="btn secondary" disabled data-i18n="btn_copy_md" data-i18n-title="btn_copy_md_title" title="Copy raw AI_CODEBASE_MAP.md">
+          Copy Markdown
+        </button>
+        <button id="save-btn" class="btn primary" disabled data-i18n="btn_save_map" data-i18n-title="btn_save_map_title" title="Save AI_CODEBASE_MAP.md inside the project folder">
+          Save AI_CODEBASE_MAP.md
+        </button>
+      </div>
+      <span class="topbar-divider" aria-hidden="true"></span>
+      <div class="topbar-utils">
+        <select id="lang-select" class="lang-select" aria-label="Language" data-i18n-title="lang_select_title" title="UI &amp; AI map response language"></select>
+        <button id="update-btn" class="btn ghost" data-i18n="btn_check_updates" data-i18n-title="btn_check_updates_title" title="Check GitHub for a newer Katopsis release (opt-in)">
+          Check Updates
+        </button>
+        <a id="update-link" class="btn primary compact" hidden target="_blank" rel="noopener noreferrer" data-i18n="btn_get_update">
+          Get Update
+        </a>
+      </div>
     </div>
   </header>
 
   <main class="layout">
     <aside class="sidebar">
       <section class="panel">
-        <h2>1. Choose Project</h2>
-        <p class="helper">Pick any code folder on your computer. Everything runs 100% locally — your code never leaves your machine.</p>
+        <h2 data-i18n="sec_choose_project">1. Choose Project</h2>
+        <p class="helper" data-i18n="choose_helper">Pick any code folder on your computer. Everything runs 100% locally — your code never leaves your machine.</p>
 
         <label class="field">
-          <span>Project Folder</span>
+          <span data-i18n="lbl_project_folder">Project Folder</span>
           <div class="path-row">
             <input id="path-input" type="text" placeholder="C:\path\to\project" />
-            <button id="browse-btn" class="btn secondary" title="Open folder picker">Browse</button>
+            <button id="browse-btn" class="btn secondary" data-i18n="btn_browse" data-i18n-title="btn_browse_title" title="Open folder picker">Browse</button>
           </div>
         </label>
 
         <div id="recent-wrap" class="recent-wrap" hidden>
-          <span class="mini-label">Recent Projects</span>
+          <div class="recent-head">
+            <span class="mini-label" data-i18n="lbl_recent_projects">Recent Projects</span>
+            <button id="recent-clear-btn" type="button" class="link-btn" data-i18n="btn_clear_recent">Clear</button>
+          </div>
           <div id="recent-list" class="chips"></div>
         </div>
 
         <div class="field">
-          <span>Detail Level (Size Budget: <strong id="budget-val">10,000</strong> tokens)</span>
+          <span>
+            <span data-i18n="lbl_detail_level">Detail Level</span>
+            (<span data-i18n="lbl_size_budget">Size Budget</span>:
+            <strong id="budget-val">10,000</strong>
+            <span data-i18n="lbl_tokens">tokens</span>)
+          </span>
           <div class="presets" role="group" aria-label="Detail level presets">
-            <button type="button" class="preset" data-budget="4000">Compact</button>
-            <button type="button" class="preset active" data-budget="10000">Balanced</button>
-            <button type="button" class="preset" data-budget="20000">Detailed</button>
+            <button type="button" class="preset" data-budget="4000" data-i18n="preset_compact">Compact</button>
+            <button type="button" class="preset active" data-budget="10000" data-i18n="preset_balanced">Balanced</button>
+            <button type="button" class="preset" data-budget="20000" data-i18n="preset_detailed">Detailed</button>
           </div>
           <input id="budget-input" type="range" min="2000" max="30000" step="1000" value="10000" />
-          <span class="hint">Controls how much detail to include so your AI assistant stays fast and focused.</span>
+          <span class="hint" data-i18n="budget_hint">Controls how much detail to include so your AI assistant stays fast and focused.</span>
         </div>
 
         <details class="advanced">
-          <summary>Advanced Options</summary>
+          <summary data-i18n="adv_options">Advanced Options</summary>
           <div class="advanced-body">
             <label class="field">
-              <span>Skip Extra Files or Folders</span>
-              <input id="ignores-input" type="text" placeholder="e.g. *.generated.ts, legacy/*" />
-              <span class="hint">Comma-separated patterns to exclude from the map.</span>
+              <span data-i18n="lbl_skip_extra">Skip Extra Files or Folders</span>
+              <input id="ignores-input" type="text" data-i18n-placeholder="ph_ignores" placeholder="e.g. *.generated.ts, legacy/*" />
+              <span class="hint" data-i18n="ignores_hint">Comma-separated patterns to exclude from the map.</span>
             </label>
 
             <label class="checkbox-row">
               <input id="git-input" type="checkbox" checked />
-              <span>Include recent Git history &amp; uncommitted changes</span>
+              <span data-i18n="lbl_include_git">Include recent Git history &amp; uncommitted changes</span>
             </label>
           </div>
         </details>
 
-        <button id="scan-btn" class="btn primary full">Scan Project</button>
+        <button id="scan-btn" class="btn primary full" data-i18n="btn_scan">Scan Project</button>
         <div id="status-msg" class="status"></div>
       </section>
 
       <section class="panel" id="summary-panel" hidden>
-        <h2>Project Snapshot</h2>
+        <h2 data-i18n="sec_snapshot">Project Snapshot</h2>
         <div class="kpi-grid">
-          <div class="kpi"><span class="kpi-label">Files Scanned</span><strong id="kpi-files">-</strong></div>
-          <div class="kpi"><span class="kpi-label">Lines of Code</span><strong id="kpi-loc">-</strong></div>
-          <div class="kpi"><span class="kpi-label">Detail Mode</span><strong id="kpi-tier">-</strong></div>
-          <div class="kpi"><span class="kpi-label">Map Size</span><strong id="kpi-tokens">-</strong></div>
+          <div class="kpi"><span class="kpi-label" data-i18n="kpi_files">Files Scanned</span><strong id="kpi-files">-</strong></div>
+          <div class="kpi"><span class="kpi-label" data-i18n="kpi_loc">Lines of Code</span><strong id="kpi-loc">-</strong></div>
+          <div class="kpi"><span class="kpi-label" data-i18n="kpi_tier">Detail Mode</span><strong id="kpi-tier">-</strong></div>
+          <div class="kpi"><span class="kpi-label" data-i18n="kpi_tokens">Map Size</span><strong id="kpi-tokens">-</strong></div>
         </div>
 
         <div class="meter-wrap">
           <div class="meter-head">
-            <span class="mini-label">Budget Usage</span>
+            <span class="mini-label" data-i18n="lbl_budget_usage">Budget Usage</span>
             <span id="meter-pct" class="mini-label">0%</span>
           </div>
           <div class="meter-bar"><div id="meter-fill" class="meter-fill"></div></div>
         </div>
 
         <div class="meta-block">
-          <h3>Languages</h3>
+          <h3 data-i18n="lbl_languages">Languages</h3>
           <div id="lang-list" class="chips"></div>
         </div>
         <div class="meta-block">
-          <h3>Frameworks &amp; Tools</h3>
+          <h3 data-i18n="lbl_frameworks">Frameworks &amp; Tools</h3>
           <div id="fw-list" class="chips"></div>
         </div>
         <div class="meta-block">
-          <h3>Human Rules Found</h3>
+          <h3 data-i18n="lbl_rules">Human Rules Found</h3>
           <div id="inst-list" class="chips"></div>
         </div>
       </section>
@@ -120,41 +134,50 @@
 
     <section class="workspace">
       <nav class="tabs">
-        <button class="tab active" data-tab="markdown">AI_CODEBASE_MAP.md</button>
-        <button class="tab" data-tab="architecture">Hubs &amp; Flow</button>
-        <button class="tab" data-tab="symbols">Symbols &amp; Routes</button>
-        <button class="tab" data-tab="json">Raw JSON</button>
-        <button class="tab" data-tab="guide">Guide &amp; Help</button>
+        <button class="tab active" data-tab="markdown" data-i18n="tab_markdown">AI_CODEBASE_MAP.md</button>
+        <button class="tab" data-tab="architecture" data-i18n="tab_architecture">Hubs &amp; Flow</button>
+        <button class="tab" data-tab="symbols" data-i18n="tab_symbols">Symbols &amp; Routes</button>
+        <button class="tab" data-tab="json" data-i18n="tab_json">Raw JSON</button>
+        <button class="tab" data-tab="guide" data-i18n="tab_guide">Guide &amp; Help</button>
       </nav>
 
       <div id="tab-markdown" class="tab-pane active">
         <div class="callout">
-          <strong>What to do next:</strong>
-          Click <em>Save AI_CODEBASE_MAP.md</em> to place this blueprint inside your project folder for AI coding tools (Cursor, Antigravity, Claude Code, Copilot), or click <em>Copy AI Prompt</em> to paste it directly into ChatGPT, Claude, or Gemini.
+          <strong data-i18n="callout_md_title">What to do next:</strong>
+          <span data-i18n="callout_md_body">Click Save AI_CODEBASE_MAP.md to place this blueprint inside your project folder for AI coding tools (Cursor, Antigravity, Claude Code, Copilot), or click Copy AI Prompt to paste it directly into ChatGPT, Claude, or Gemini.</span>
         </div>
-        <pre id="md-output" class="code-view">Select a project folder and click "Scan Project" to generate AI_CODEBASE_MAP.md.</pre>
+        <pre id="md-output" class="code-view" data-i18n="md_placeholder">Select a project folder and click "Scan Project" to generate AI_CODEBASE_MAP.md.</pre>
       </div>
 
       <div id="tab-architecture" class="tab-pane">
         <div class="callout">
-          <strong>Plain-English Guide:</strong>
-          <em>Core Hubs</em> are the backbone files that many other parts of the project depend on. <em>Module / Layer Flow</em> shows which folders talk to which.
+          <strong data-i18n="callout_arch_title">Plain-English Guide:</strong>
+          <span data-i18n="callout_arch_body">Core Hubs are the backbone files that many other parts of the project depend on. Module / Layer Flow shows which folders talk to which.</span>
         </div>
         <div class="split-cards">
           <div class="card">
-            <h3>Core Dependency Hubs</h3>
+            <h3 data-i18n="card_hubs">Core Dependency Hubs</h3>
             <table class="data-table">
               <thead>
-                <tr><th>File</th><th>Used By</th><th>Uses</th><th>Importance</th></tr>
+                <tr>
+                  <th data-i18n="th_file">File</th>
+                  <th data-i18n="th_used_by">Used By</th>
+                  <th data-i18n="th_uses">Uses</th>
+                  <th data-i18n="th_importance">Importance</th>
+                </tr>
               </thead>
               <tbody id="hubs-tbody"></tbody>
             </table>
           </div>
           <div class="card">
-            <h3>Module / Layer Flow</h3>
+            <h3 data-i18n="card_layers">Module / Layer Flow</h3>
             <table class="data-table">
               <thead>
-                <tr><th>From Folder</th><th>To Folder</th><th>Links</th></tr>
+                <tr>
+                  <th data-i18n="th_from_folder">From Folder</th>
+                  <th data-i18n="th_to_folder">To Folder</th>
+                  <th data-i18n="th_links">Links</th>
+                </tr>
               </thead>
               <tbody id="layers-tbody"></tbody>
             </table>
@@ -164,14 +187,14 @@
 
       <div id="tab-symbols" class="tab-pane">
         <div class="callout">
-          <strong>Plain-English Guide:</strong>
-          Browse every API endpoint (route) and public building block (classes, functions, types) discovered in your project. Use the search box to find where any feature lives.
+          <strong data-i18n="callout_sym_title">Plain-English Guide:</strong>
+          <span data-i18n="callout_sym_body">Browse every API endpoint (route) and public building block (classes, functions, types) discovered in your project. Use the search box to find where any feature lives.</span>
         </div>
         <div class="filter-bar">
-          <input id="symbol-filter" type="text" placeholder="Search files, functions, classes, or API routes..." />
+          <input id="symbol-filter" type="text" data-i18n-placeholder="ph_symbol_filter" placeholder="Search files, functions, classes, or API routes..." />
         </div>
         <div id="routes-box" class="card" hidden>
-          <h3>Detected API Routes / Endpoints</h3>
+          <h3 data-i18n="card_routes">Detected API Routes / Endpoints</h3>
           <div id="routes-list"></div>
         </div>
         <div id="symbols-list" class="symbols-list"></div>
@@ -179,8 +202,8 @@
 
       <div id="tab-json" class="tab-pane">
         <div class="callout">
-          <strong>For Automation &amp; Tools:</strong>
-          Structured machine-readable output of the full scan, useful for custom scripts, dashboards, or CI checks.
+          <strong data-i18n="callout_json_title">For Automation &amp; Tools:</strong>
+          <span data-i18n="callout_json_body">Structured machine-readable output of the full scan, useful for custom scripts, dashboards, or CI checks.</span>
         </div>
         <pre id="json-output" class="code-view">{}</pre>
       </div>
@@ -188,50 +211,43 @@
       <div id="tab-guide" class="tab-pane">
         <div class="guide-grid">
           <article class="card guide-card">
-            <h3>What is Katopsis?</h3>
-            <p>
-              Katopsis creates a clean, accurate blueprint of any software project (<code>AI_CODEBASE_MAP.md</code>).
-              Instead of making an AI assistant guess how your project is organized or read hundreds of files one by one,
-              Katopsis gives it an instant bird's-eye view built directly from your real files on disk.
-            </p>
+            <h3 data-i18n="guide_what_title">What is Katopsis?</h3>
+            <p data-i18n="guide_what_p"></p>
             <ul>
-              <li><strong>100% Factual:</strong> No AI guessing — every file, route, command, and link is read directly from your project.</li>
-              <li><strong>100% Local &amp; Private:</strong> Runs offline on your computer. Never uploads code and never reads secret <code>.env</code> values.</li>
-              <li><strong>Respects Your Rules:</strong> Never overwrites <code>AGENTS.md</code>, <code>CLAUDE.md</code>, or <code>.cursorrules</code> — it links to them at the top.</li>
+              <li data-i18n="guide_what_li1"></li>
+              <li data-i18n="guide_what_li2"></li>
+              <li data-i18n="guide_what_li3"></li>
             </ul>
           </article>
 
           <article class="card guide-card">
-            <h3>How to Use with AI Tools</h3>
+            <h3 data-i18n="guide_how_title">How to Use with AI Tools</h3>
             <ol>
-              <li><strong>AI Coding Editors (Cursor, Antigravity, Windsurf, Copilot, Claude Code):</strong> Click <em>Save AI_CODEBASE_MAP.md</em>. The file is saved in your project root. Mention <code>@AI_CODEBASE_MAP.md</code> or instruct your agent to read it at the start of a session.</li>
-              <li><strong>Web AI Chats (ChatGPT, Claude, Gemini):</strong> Click <em>Copy AI Prompt</em> and paste it into a new chat, then ask your question or describe the feature you want to build.</li>
-              <li><strong>Keep It Fresh:</strong> Re-scan and save whenever you add major features or reorganize folders.</li>
+              <li data-i18n="guide_how_li1"></li>
+              <li data-i18n="guide_how_li2"></li>
+              <li data-i18n="guide_how_li3"></li>
             </ol>
           </article>
 
           <article class="card guide-card">
-            <h3>Glossary of Terms</h3>
-            <dl class="glossary">
-              <dt>Detail Level / Token Budget</dt>
-              <dd>AI models have a reading limit measured in "tokens". <strong>Balanced (10k)</strong> fits comfortably in any modern AI while keeping all essential structure. Use <strong>Compact</strong> for quick questions or <strong>Detailed</strong> for deep refactors.</dd>
-              <dt>Detail Mode (full / balanced / hierarchical)</dt>
-              <dd>Automatically chosen based on project size. Small projects show everything; large monorepos intelligently summarize low-priority folders so the most important files stay visible.</dd>
-              <dt>Core Dependency Hubs</dt>
-              <dd>The most connected files in your codebase. If a file is "Used By 30" other files, changing it has wide impact — great for knowing where the core logic lives.</dd>
-              <dt>Routes / Endpoints</dt>
-              <dd>Web URLs or backend API paths (such as <code>POST /api/login</code>) automatically extracted from your source code.</dd>
-            </dl>
+            <h3 data-i18n="guide_lang_title">Custom Languages (Drop-In Translations)</h3>
+            <p data-i18n="guide_lang_p"></p>
+            <p class="mini-label" style="margin-top:10px;" data-i18n="guide_lang_folder_label">Drop translated JSON files here:</p>
+            <pre id="locales-dir-box" class="mini-code"></pre>
+            <button id="download-locale-btn" type="button" class="btn secondary" style="margin-top:8px;" data-i18n="btn_download_locale">Download en.json Template</button>
           </article>
 
           <article class="card guide-card">
-            <h3>Command Line &amp; Automation</h3>
-            <p>You can also run Katopsis from any terminal (Windows, macOS, Linux) or CI pipeline:</p>
-            <pre class="mini-code">katopsis scan .                  # Generate AI_CODEBASE_MAP.md
+            <h3 data-i18n="guide_cli_title">Command Line &amp; Automation</h3>
+            <p data-i18n="guide_cli_p"></p>
+            <pre class="mini-code">katopsis help                    # Show all commands &amp; examples
+katopsis help scan               # Detailed help for a command
+katopsis scan .                  # Generate AI_CODEBASE_MAP.md
+katopsis scan . --lang el        # Add AI response language directive
 katopsis scan . --budget 6000    # Custom size budget
 katopsis check .                 # Verify map is up to date (CI)
-katopsis ui .                    # Launch this visual UI
-katopsis ui . --desktop          # Open as native desktop app
+katopsis ui .                    # Launch standalone app window
+katopsis ui . --browser          # Launch in regular browser tab
 katopsis update                  # Opt-in check for newer releases</pre>
           </article>
         </div>

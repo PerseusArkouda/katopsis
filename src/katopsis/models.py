@@ -98,6 +98,7 @@ class CodebaseMap:
     entrypoints: list[str] = field(default_factory=list)
     routes: list[RouteInfo] = field(default_factory=list)
     omitted_files: list[str] = field(default_factory=list)
+    ai_language: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

@@ -29,6 +29,11 @@ def _add_common_scan_args(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Skip git status, commit history, and churn collection",
     )
+    parser.add_argument(
+        "--lang",
+        default="",
+        help="Preferred AI response language code or name (e.g. el, de, es)",
+    )
 
 
 def _cmd_scan(args: argparse.Namespace) -> int:
@@ -38,6 +43,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         budget_tokens=args.budget,
         extra_ignores=set(args.ignore),
         include_git=not args.no_git,
+        lang=args.lang,
     )
     cmap = scan_codebase(config)
     content = render_json(cmap) if args.format == "json" else render_markdown(cmap)
@@ -74,6 +80,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
         budget_tokens=args.budget,
         extra_ignores=set(args.ignore),
         include_git=not args.no_git,
+        lang=args.lang,
     )
     cmap = scan_codebase(config)
     expected = render_markdown(cmap)
@@ -100,6 +107,7 @@ def _cmd_ui(args: argparse.Namespace) -> int:
         port=args.port,
         open_browser=not args.no_browser,
         desktop=args.desktop,
+        app_window=not args.browser,
     )
     return 0
 
@@ -141,10 +149,36 @@ def _cmd_update(args: argparse.Namespace) -> int:
     return rc
 
 
+_CLI_EPILOG = """Examples:
+  katopsis scan .                  Generate AI_CODEBASE_MAP.md in current folder
+  katopsis scan . --lang el        Include AI response language directive (Greek)
+  katopsis scan . --budget 6000    Use a custom token budget
+  katopsis check .                 Verify map is up to date (CI / pre-commit)
+  katopsis ui .                    Launch standalone Katopsis UI window
+  katopsis ui . --browser          Launch UI in a regular browser tab
+  katopsis update                  Opt-in check for newer GitHub releases
+  katopsis help scan               Show detailed help for a specific command
+"""
+
+
+def _cmd_help(args: argparse.Namespace) -> int:
+    parser = build_parser()
+    topic = (args.topic or "").strip()
+    if topic:
+        try:
+            parser.parse_args([topic, "--help"])
+        except SystemExit as exc:
+            return int(exc.code or 0)
+    parser.print_help()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="katopsis",
         description="Universal, deterministic, adaptive codebase context mapper for AI coding agents.",
+        epilog=_CLI_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command")
@@ -166,6 +200,11 @@ def build_parser() -> argparse.ArgumentParser:
     ui_p.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     ui_p.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
     ui_p.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
+    ui_p.add_argument(
+        "--browser",
+        action="store_true",
+        help="Open in a regular browser tab instead of a standalone app window",
+    )
     ui_p.add_argument("--desktop", action="store_true", help="Launch in native desktop window (requires pywebview)")
     ui_p.set_defaults(func=_cmd_ui)
 
@@ -184,6 +223,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Override GitHub repository (owner/name)",
     )
     upd_p.set_defaults(func=_cmd_update)
+
+    help_p = sub.add_parser("help", help="Show help for Katopsis or a specific command")
+    help_p.add_argument("topic", nargs="?", default="", help="Command name (e.g. scan, ui)")
+    help_p.set_defaults(func=_cmd_help)
 
     return parser
 

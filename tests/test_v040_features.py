@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import http.client
+import json
+import re
+import threading
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+from katopsis.cli import main
+from katopsis.engine import ScanConfig, scan_codebase
+from katopsis.i18n import load_locales, resolve_ai_language
+from katopsis.renderer import render_markdown
+from katopsis.ui import server
+
+
+def test_dropin_locale_discovery_and_english_fallback(tmp_path: Path) -> None:
+    user_dir = tmp_path / "locales"
+    user_dir.mkdir()
+    (user_dir / "de.json").write_text(
+        json.dumps(
+            {
+                "_meta": {"code": "de", "name": "Deutsch", "ai_language_name": "German"},
+                "btn_scan": "Projekt scannen",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    locales = load_locales(user_dirs=[user_dir])
+    assert "en" in locales
+    assert "el" in locales
+    assert "de" in locales
+    assert locales["de"]["btn_scan"] == "Projekt scannen"
+    assert locales["de"]["btn_browse"] == locales["en"]["btn_browse"]
+    assert resolve_ai_language("de", locales) == "German (de)"
+    assert resolve_ai_language("en", locales) == ""
+
+
+def test_ai_response_language_rendered_in_markdown_and_cli(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("def hello():\n    return 1\n", encoding="utf-8")
+
+    cmap_default = scan_codebase(ScanConfig(root=tmp_path, include_git=False))
+    md_default = render_markdown(cmap_default)
+    assert "AI Response Language" not in md_default
+
+    cmap_el = scan_codebase(ScanConfig(root=tmp_path, include_git=False, lang="el"))
+    md_el = render_markdown(cmap_el)
+    assert "**AI Response Language:** Greek (`el`)" in md_el
+
+    assert main(["scan", str(tmp_path), "--no-git", "--lang", "el"]) == 0
+    saved = (tmp_path / "AI_CODEBASE_MAP.md").read_text(encoding="utf-8")
+    assert "**AI Response Language:** Greek (`el`)" in saved
+
+
+def test_ui_locales_endpoint_requires_token_and_returns_packs(tmp_path: Path) -> None:
+    handler_cls = server._make_handler(tmp_path)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+    port = srv.server_address[1]
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("GET", "/api/locales")
+        assert conn.getresponse().status == 403
+
+        conn.request("GET", "/")
+        html = conn.getresponse().read().decode("utf-8")
+        m = re.search(r'<meta name="katopsis-token" content="([^"]+)"', html)
+        assert m is not None
+        token = m.group(1)
+
+        conn.request("GET", "/api/locales", headers={"X-Katopsis-Token": token})
+        resp = conn.getresponse()
+        assert resp.status == 200
+        payload = json.loads(resp.read().decode("utf-8"))
+        assert payload["ok"] is True
+        assert "en" in payload["locales"]
+        assert "el" in payload["locales"]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_launch_app_window_uses_chromium_app_flag() -> None:
+    with (
+        patch.object(server, "_find_chromium_binary", return_value="/usr/bin/chromium"),
+        patch.object(server.subprocess, "Popen") as mock_popen,
+    ):
+        assert server._launch_app_window("http://127.0.0.1:8765") is True
+        cmd = mock_popen.call_args.args[0]
+        assert cmd[0] == "/usr/bin/chromium"
+        assert cmd[1] == "--app=http://127.0.0.1:8765"
+
+
+def test_cli_help_subcommand(capsys) -> None:
+    assert main(["help"]) == 0
+    out = capsys.readouterr().out
+    assert "Examples:" in out
+    assert "katopsis scan ." in out
+
+    assert main(["help", "scan"]) == 0
+    out_scan = capsys.readouterr().out
+    assert "--lang" in out_scan
+    assert "--budget" in out_scan
