@@ -117,6 +117,8 @@
   "btn_hook_remove": "Απενεργοποίηση",
   "btn_auto_setup": "Αυτόματη Ρύθμιση (1-Κλικ)",
   "btn_auto_setup_title": "Αποθηκεύει το AI_CODEBASE_MAP.md, ενεργοποιεί το pre-commit hook και προσθέτει 1 γραμμή οδηγίας στο AGENTS.md / CLAUDE.md",
+  "hook_hint": "Ενημερώνει αυτόματα το AI_CODEBASE_MAP.md πριν από κάθε Git commit (διατηρεί τυχόν υπάρχοντα hooks και σέβεται το .gitignore).",
+  "auto_setup_hint": "Αποθηκεύει το AI_CODEBASE_MAP.md, ενεργοποιεί το Git hook και προσθέτει 1 γραμμή οδηγίας στο AGENTS.md / CLAUDE.md.",
   "card_health": "Υγεία Αρχιτεκτονικής & Προειδοποιήσεις",
   "health_clean": "Δεν εντοπίστηκαν κυκλικές εξαρτήσεις, υπερμεγέθη αρχεία ή απομονωμένα modules.",
   "health_cycles": "Κυκλικές Εξαρτήσεις (Import Cycles)",

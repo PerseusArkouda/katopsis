@@ -129,3 +129,41 @@ def test_cleanup_removes_empty_legacy_root(tmp_path: Path) -> None:
     cleanup_legacy_app_profiles(data_dir=fake_data, home_dir=fake_home)
 
     assert not (fake_home / ".katopsis").exists()
+
+
+def test_window_size_persistence_and_clamping(tmp_path: Path) -> None:
+    from katopsis.storage import (
+        DEFAULT_WINDOW_HEIGHT,
+        DEFAULT_WINDOW_WIDTH,
+        get_window_size,
+    )
+
+    state_file = get_data_dir() / "state.json"
+    assert get_window_size(load_state(state_file)) == (DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT)
+
+    # Reject booleans and clamp out-of-range values
+    save_state({"window_width": True, "window_height": 900}, state_file)
+    assert get_window_size(load_state(state_file)) == (DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT)
+
+    save_state({"window_width": 300, "window_height": 9999}, state_file)
+    assert get_window_size(load_state(state_file)) == (720, 2160)
+
+    save_state({"window_width": 1440, "window_height": 900}, state_file)
+    assert get_window_size(load_state(state_file)) == (1440, 900)
+
+    # Verify /api/info surfaces saved window size
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server._make_handler(None))
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("GET", "/")
+        token = _extract_token(conn.getresponse().read().decode("utf-8"))
+        conn.request("GET", "/api/info", headers={"X-Katopsis-Token": token})
+        info = json.loads(conn.getresponse().read().decode("utf-8"))
+        assert info["window_width"] == 1440
+        assert info["window_height"] == 900
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

@@ -10,6 +10,12 @@ from pathlib import Path
 from typing import Any
 
 MAX_RECENT_PATHS = 5
+DEFAULT_WINDOW_WIDTH = 1280
+DEFAULT_WINDOW_HEIGHT = 820
+_MIN_WIN_W = 720
+_MAX_WIN_W = 3840
+_MIN_WIN_H = 540
+_MAX_WIN_H = 2160
 _STATE_LOCK = threading.RLock()
 
 
@@ -57,11 +63,42 @@ def _normalize_state(raw: Any) -> dict[str, Any]:
             if len(recent_paths) >= MAX_RECENT_PATHS:
                 break
 
-    return {
+    result: dict[str, Any] = {
         "lang": lang_str,
         "last_project": last_str,
         "recent_paths": recent_paths,
     }
+
+    win_w = raw.get("window_width")
+    win_h = raw.get("window_height")
+    if (
+        isinstance(win_w, int)
+        and not isinstance(win_w, bool)
+        and isinstance(win_h, int)
+        and not isinstance(win_h, bool)
+    ):
+        result["window_width"] = max(_MIN_WIN_W, min(_MAX_WIN_W, win_w))
+        result["window_height"] = max(_MIN_WIN_H, min(_MAX_WIN_H, win_h))
+
+    return result
+
+
+def get_window_size(state: dict[str, Any] | None = None) -> tuple[int, int]:
+    """Return persisted (width, height) clamped to safe bounds, or sensible defaults."""
+    data = state if state is not None else load_state()
+    w = data.get("window_width")
+    h = data.get("window_height")
+    if (
+        isinstance(w, int)
+        and not isinstance(w, bool)
+        and isinstance(h, int)
+        and not isinstance(h, bool)
+    ):
+        return (
+            max(_MIN_WIN_W, min(_MAX_WIN_W, w)),
+            max(_MIN_WIN_H, min(_MAX_WIN_H, h)),
+        )
+    return DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT
 
 
 def load_state(state_path: Path | None = None) -> dict[str, Any]:
@@ -82,7 +119,7 @@ def save_state(patch: dict[str, Any], state_path: Path | None = None) -> dict[st
     with _STATE_LOCK:
         current = load_state(path)
         merged = dict(current)
-        for key in ("lang", "last_project", "recent_paths"):
+        for key in ("lang", "last_project", "recent_paths", "window_width", "window_height"):
             if key in patch:
                 merged[key] = patch[key]
         normalized = _normalize_state(merged)

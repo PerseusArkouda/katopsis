@@ -118,7 +118,7 @@ You never have to remember to open the UI or re-scan manually. Because scans tak
   ```yaml
   repos:
     - repo: https://github.com/PerseusArkouda/katopsis
-      rev: v0.6.0
+      rev: v0.6.1
       hooks:
         - id: katopsis-scan   # or katopsis-check
   ```

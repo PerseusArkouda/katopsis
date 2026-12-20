@@ -929,7 +929,50 @@ async function init() {
   await initLocales();
 
   if (state.appWindow) {
+    const availW = (window.screen && window.screen.availWidth) || 1440;
+    const availH = (window.screen && window.screen.availHeight) || 900;
+    const targetW = Math.min(Number(info.window_width) || 1280, Math.max(760, availW - 40));
+    const targetH = Math.min(Number(info.window_height) || 820, Math.max(580, availH - 40));
+    try {
+      window.resizeTo(targetW, targetH);
+    } catch {
+      // Ignore if host window manager disallows programmatic resize
+    }
+
+    let resizeTimer = null;
+    let trackingEnabled = false;
+    setTimeout(() => {
+      trackingEnabled = true;
+    }, 600);
+
+    const captureSize = () => {
+      const w = Math.round(window.outerWidth || 0);
+      const h = Math.round(window.outerHeight || 0);
+      if (w >= 600 && h >= 450) {
+        return { window_width: w, window_height: h };
+      }
+      return null;
+    };
+
+    window.addEventListener("resize", () => {
+      if (!trackingEnabled) return;
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        const size = captureSize();
+        if (size) persistState(size);
+      }, 350);
+    });
+
     window.addEventListener("pagehide", () => {
+      const size = captureSize();
+      if (size) {
+        fetch("/api/state", {
+          method: "POST",
+          headers: apiHeaders(true),
+          body: JSON.stringify(size),
+          keepalive: true,
+        }).catch(() => {});
+      }
       fetch("/api/shutdown", {
         method: "POST",
         headers: apiHeaders(true),

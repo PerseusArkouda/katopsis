@@ -30,6 +30,7 @@ from katopsis.renderer import render_json, render_markdown
 from katopsis.storage import (
     cleanup_legacy_app_profiles,
     get_data_dir,
+    get_window_size,
     load_state,
     record_scanned_project,
     save_state,
@@ -190,7 +191,7 @@ def _find_chromium_binary() -> str | None:
     return None
 
 
-def _launch_app_window(url: str) -> bool:
+def _launch_app_window(url: str, width: int = 1280, height: int = 820) -> bool:
     """Open the UI in a standalone Chromium --app window; return False if unavailable."""
     browser = _find_chromium_binary()
     if not browser:
@@ -199,7 +200,7 @@ def _launch_app_window(url: str) -> bool:
     cmd = [
         browser,
         f"--app={url}",
-        "--window-size=1360,860",
+        f"--window-size={width},{height}",
         "--no-first-run",
         "--no-default-browser-check",
     ]
@@ -373,6 +374,7 @@ def _make_handler(
                 last_proj = persisted["last_project"]
                 if last_proj and not Path(last_proj).is_dir():
                     last_proj = ""
+                win_w, win_h = get_window_size(persisted)
                 self._send_json(
                     {
                         "version": __version__,
@@ -383,6 +385,8 @@ def _make_handler(
                         "lang": persisted["lang"],
                         "data_dir": str(get_data_dir()),
                         "app_window": auto_shutdown,
+                        "window_width": win_w,
+                        "window_height": win_h,
                     }
                 )
                 return
@@ -691,6 +695,7 @@ def run_ui(
     actual_port = server.server_address[1]
     connect_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
     url = f"http://{connect_host}:{actual_port}"
+    win_w, win_h = get_window_size(load_state())
 
     if desktop:
         try:
@@ -704,7 +709,7 @@ def run_ui(
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            webview.create_window(f"Katopsis v{__version__}", url, width=1280, height=840)
+            webview.create_window(f"Katopsis v{__version__}", url, width=win_w, height=win_h)
             webview.start()
         finally:
             server.shutdown()
@@ -714,7 +719,7 @@ def run_ui(
     print(f"Katopsis UI running at {url}  (Ctrl+C to stop)")
     if open_browser:
         def _open_ui() -> None:
-            if not (use_app_window and _launch_app_window(url)):
+            if not (use_app_window and _launch_app_window(url, width=win_w, height=win_h)):
                 webbrowser.open(url)
 
         threading.Timer(0.4, _open_ui).start()

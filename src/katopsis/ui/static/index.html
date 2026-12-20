@@ -141,9 +141,11 @@
             <span id="hook-badge" class="hook-badge inactive">Git Hook: Off</span>
             <button id="hook-toggle-btn" type="button" class="btn secondary compact" data-i18n="btn_hook_install">Enable Hook</button>
           </div>
+          <p class="hint automation-hint" data-i18n="hook_hint">Auto-updates AI_CODEBASE_MAP.md before every Git commit (keeps existing hooks intact and respects .gitignore).</p>
           <button id="init-btn" type="button" class="btn primary full compact" style="margin-top:8px;" data-i18n="btn_auto_setup" data-i18n-title="btn_auto_setup_title" title="Save AI_CODEBASE_MAP.md, enable the pre-commit hook, and add a 1-line rule to AGENTS.md / CLAUDE.md">
             1-Click Auto-Setup
           </button>
+          <p class="hint automation-hint" data-i18n="auto_setup_hint">Saves AI_CODEBASE_MAP.md, enables the Git hook, and adds a 1-line instruction to AGENTS.md / CLAUDE.md.</p>
         </div>
       </section>
     </aside>
@@ -314,7 +316,7 @@ katopsis hook install .
 # Or via the pre-commit framework (.pre-commit-config.yaml)
 repos:
   - repo: https://github.com/PerseusArkouda/katopsis
-    rev: v0.6.0
+    rev: v0.6.1
     hooks:
       - id: katopsis-scan</pre>
           </article>
