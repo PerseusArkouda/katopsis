@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -241,10 +242,38 @@ def _configure_stdio() -> None:
                 pass
 
 
+def _hide_console_window_if_owned() -> bool:
+    """Hide the Windows console window when double-clicked (only if no shell owns it)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        user32 = ctypes.windll.user32
+        hwnd = kernel32.GetConsoleWindow()
+        if not hwnd:
+            return False
+
+        buf = (ctypes.c_uint * 16)()
+        count = kernel32.GetConsoleProcessList(buf, 16)
+        if count <= 0 or count > 16:
+            return False
+
+        attached = {int(buf[i]) for i in range(count)}
+        if attached.issubset({os.getpid(), os.getppid()}):
+            user32.ShowWindow(hwnd, 0)  # SW_HIDE
+            return True
+    except (AttributeError, OSError, ValueError):
+        return False
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     _configure_stdio()
     effective_argv = sys.argv[1:] if argv is None else argv
     if not effective_argv and getattr(sys, "frozen", False):
+        _hide_console_window_if_owned()
         effective_argv = ["ui", "."]
     parser = build_parser()
     args = parser.parse_args(effective_argv)

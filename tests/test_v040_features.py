@@ -105,3 +105,44 @@ def test_cli_help_subcommand(capsys) -> None:
     out_scan = capsys.readouterr().out
     assert "--lang" in out_scan
     assert "--budget" in out_scan
+
+
+def test_hide_console_window_only_when_owned(monkeypatch) -> None:
+    import ctypes
+    from types import SimpleNamespace
+
+    from katopsis import cli
+
+    shown: list[tuple[int, int]] = []
+
+    def _make_windll(pids: list[int]):
+        class _Kernel32:
+            def GetConsoleWindow(self) -> int:
+                return 12345
+
+            def GetConsoleProcessList(self, buf, size: int) -> int:
+                for i, pid in enumerate(pids):
+                    buf[i] = pid
+                return len(pids)
+
+        class _User32:
+            def ShowWindow(self, hwnd: int, cmd: int) -> int:
+                shown.append((hwnd, cmd))
+                return 1
+
+        return SimpleNamespace(kernel32=_Kernel32(), user32=_User32())
+
+    monkeypatch.setattr(cli.sys, "platform", "win32")
+    monkeypatch.setattr(cli.os, "getpid", lambda: 200)
+    monkeypatch.setattr(cli.os, "getppid", lambda: 100)
+
+    # Case 1: Double-clicked PyInstaller --onefile (child + bootloader only) -> hide
+    monkeypatch.setattr(ctypes, "windll", _make_windll([200, 100]), raising=False)
+    assert cli._hide_console_window_if_owned() is True
+    assert shown == [(12345, 0)]
+
+    # Case 2: Launched from PowerShell/CMD (shell PID 50 also attached) -> keep visible
+    shown.clear()
+    monkeypatch.setattr(ctypes, "windll", _make_windll([200, 100, 50]), raising=False)
+    assert cli._hide_console_window_if_owned() is False
+    assert shown == []
