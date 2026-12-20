@@ -9,8 +9,8 @@ function apiHeaders(isJson = false) {
   return headers;
 }
 
-const RECENT_KEY = "katopsis_recent_paths";
-const LANG_KEY = "katopsis_lang";
+const LEGACY_RECENT_KEY = "katopsis_recent_paths";
+const LEGACY_LANG_KEY = "katopsis_lang";
 
 const state = {
   markdown: "",
@@ -20,6 +20,8 @@ const state = {
   scanController: null,
   locales: {},
   lang: "en",
+  savedLang: "",
+  recentPaths: [],
   userLocalesDir: "",
   appWindow: false,
 };
@@ -75,33 +77,83 @@ function setStatus(msg, kind = "") {
   el.className = "status" + (kind ? ` ${kind}` : "");
 }
 
-function getRecentPaths() {
+async function persistState(patch) {
   try {
-    const raw = localStorage.getItem(RECENT_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    const res = await fetch("/api/state", {
+      method: "POST",
+      headers: apiHeaders(true),
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.recent_paths)) {
+        state.recentPaths = data.recent_paths;
+      }
+      if (typeof data.lang === "string") {
+        state.savedLang = data.lang;
+      }
+    }
   } catch {
-    return [];
+    // Ignore transient local server errors
   }
 }
 
-function setRecentPaths(list) {
+async function migrateLegacyLocalStorage() {
+  let legacyLang = "";
+  let legacyRecents = [];
   try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+    legacyLang = localStorage.getItem(LEGACY_LANG_KEY) || "";
+    const raw = localStorage.getItem(LEGACY_RECENT_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) {
+      legacyRecents = parsed.filter((p) => typeof p === "string" && p.trim());
+    }
   } catch {
-    // Ignore storage quota errors
+    return;
   }
+
+  const patch = {};
+  if (!state.savedLang && legacyLang) {
+    patch.lang = legacyLang;
+    state.savedLang = legacyLang;
+  }
+  if (!state.recentPaths.length && legacyRecents.length) {
+    patch.recent_paths = legacyRecents.slice(0, 5);
+    state.recentPaths = patch.recent_paths;
+  }
+
+  if (Object.keys(patch).length) {
+    await persistState(patch);
+  }
+
+  try {
+    localStorage.removeItem(LEGACY_LANG_KEY);
+    localStorage.removeItem(LEGACY_RECENT_KEY);
+  } catch {
+    // Ignore storage cleanup errors
+  }
+}
+
+function getRecentPaths() {
+  return Array.isArray(state.recentPaths) ? state.recentPaths : [];
+}
+
+function setRecentPaths(list, persist = true) {
+  state.recentPaths = Array.isArray(list) ? list.slice(0, 5) : [];
   renderRecentPaths();
+  if (persist) {
+    persistState({ recent_paths: state.recentPaths });
+  }
 }
 
 function saveRecentPath(path) {
   if (!path) return;
   const list = [path, ...getRecentPaths().filter((p) => p !== path)].slice(0, 5);
-  setRecentPaths(list);
+  setRecentPaths(list, false);
 }
 
 function removeRecentPath(path) {
-  setRecentPaths(getRecentPaths().filter((p) => p !== path));
+  setRecentPaths(getRecentPaths().filter((p) => p !== path), true);
 }
 
 function renderRecentPaths() {
@@ -318,7 +370,11 @@ async function runScan() {
     state.jsonText = payload.json_text;
     state.data = payload.data;
 
-    saveRecentPath(state.data.root_path || path);
+    if (Array.isArray(payload.recent_paths)) {
+      setRecentPaths(payload.recent_paths, false);
+    } else {
+      saveRecentPath(state.data.root_path || path);
+    }
 
     $("md-output").textContent = state.markdown;
     $("json-output").textContent = state.jsonText;
@@ -387,12 +443,7 @@ async function initLocales() {
     select.appendChild(opt);
   }
 
-  let savedLang = "";
-  try {
-    savedLang = localStorage.getItem(LANG_KEY) || "";
-  } catch {
-    savedLang = "";
-  }
+  const savedLang = state.savedLang || "";
 
   const browserLang = (navigator.language || "en").split("-")[0].toLowerCase();
   if (savedLang && state.locales[savedLang]) {
@@ -413,9 +464,15 @@ async function initLocales() {
 async function init() {
   const infoRes = await fetch("/api/info", { headers: apiHeaders() });
   const info = await infoRes.json();
-  $("version-badge").textContent = `v${info.version}`;
-  $("path-input").value = info.initial_path || ".";
+    $("version-badge").textContent = `v${info.version}`;
   state.appWindow = Boolean(info.app_window);
+  state.savedLang = info.lang || "";
+  state.recentPaths = Array.isArray(info.recent_paths) ? info.recent_paths : [];
+
+  await migrateLegacyLocalStorage();
+
+  const startPath = info.initial_path || info.last_project || "";
+  $("path-input").value = startPath;
 
   await initLocales();
 
@@ -432,11 +489,8 @@ async function init() {
 
   $("lang-select").addEventListener("change", (e) => {
     state.lang = e.target.value;
-    try {
-      localStorage.setItem(LANG_KEY, state.lang);
-    } catch {
-      // Ignore storage quota errors
-    }
+    state.savedLang = state.lang;
+    persistState({ lang: state.lang });
     applyTranslations();
     if (state.data) runScan();
   });
@@ -565,7 +619,9 @@ async function init() {
     });
   });
 
-  runScan();
+  if (info.auto_scan && startPath) {
+    runScan();
+  }
 }
 
 init();

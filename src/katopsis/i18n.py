@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from katopsis.storage import get_data_dir
+
 _COMMON_LANG_NAMES: dict[str, str] = {
     "ar": "Arabic",
     "bg": "Bulgarian",
@@ -46,19 +48,23 @@ def get_builtin_locales_dir() -> Path:
     return Path(__file__).resolve().parent / "ui" / "static" / "locales"
 
 
+def get_primary_user_locales_dir() -> Path:
+    return get_data_dir() / "locales"
+
+
 def get_user_locales_dirs() -> list[Path]:
-    dirs = [Path.home() / ".katopsis" / "locales"]
+    dirs: list[Path] = []
+    # Legacy folders loaded first so katopsis_data/locales has highest priority.
+    legacy_home = Path.home() / ".katopsis" / "locales"
+    dirs.append(legacy_home)
     if getattr(sys, "frozen", False):
         exe_locales = Path(sys.executable).resolve().parent / "locales"
         if exe_locales not in dirs:
             dirs.append(exe_locales)
+    primary = get_primary_user_locales_dir()
+    if primary not in dirs:
+        dirs.append(primary)
     return dirs
-
-
-def get_primary_user_locales_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent / "locales"
-    return Path.home() / ".katopsis" / "locales"
 
 
 def _read_locale_file(path: Path) -> tuple[str, dict[str, Any]] | None:

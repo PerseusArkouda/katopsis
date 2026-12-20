@@ -103,7 +103,7 @@ def _cmd_ui(args: argparse.Namespace) -> int:
         return 1
 
     run_ui(
-        initial_path=Path(args.path).resolve(),
+        initial_path=Path(args.path).resolve() if args.path else None,
         host=args.host,
         port=args.port,
         open_browser=not args.no_browser,
@@ -197,7 +197,7 @@ def build_parser() -> argparse.ArgumentParser:
     check_p.set_defaults(func=_cmd_check)
 
     ui_p = sub.add_parser("ui", help="Launch the cross-platform Katopsis local UI")
-    ui_p.add_argument("path", nargs="?", default=".", help="Initial project directory")
+    ui_p.add_argument("path", nargs="?", default=None, help="Initial project directory (optional)")
     ui_p.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     ui_p.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
     ui_p.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
@@ -274,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
     effective_argv = sys.argv[1:] if argv is None else argv
     if not effective_argv and getattr(sys, "frozen", False):
         _hide_console_window_if_owned()
-        effective_argv = ["ui", "."]
+        effective_argv = ["ui"]
     parser = build_parser()
     args = parser.parse_args(effective_argv)
     if not hasattr(args, "func"):

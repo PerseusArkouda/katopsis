@@ -109,6 +109,17 @@ You never have to remember to open the UI or re-scan manually. Because scans tak
 
 ---
 
+## Privacy & Offline Guarantee
+
+Katopsis runs **100% locally** with zero telemetry, zero analytics, and zero background daemons. Your source code never leaves your machine. The only optional network request is the manual **Check Updates** button (or `katopsis update`), which queries the public GitHub Releases API directly.
+
+Local UI preferences (`state.json`) and drop-in translations (`locales/`) are stored cleanly inside a single OS data folder (`katopsis_data`):
+- **Windows:** `%LOCALAPPDATA%\katopsis_data`
+- **macOS:** `~/Library/Application Support/katopsis_data`
+- **Linux:** `~/.local/share/katopsis_data`
+
+---
+
 ## Frequently Asked Questions
 
 **Will Katopsis overwrite my `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`?**

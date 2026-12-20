@@ -21,6 +21,13 @@ from katopsis.budget import estimate_tokens
 from katopsis.engine import ScanConfig, scan_codebase
 from katopsis.i18n import get_primary_user_locales_dir, load_locales
 from katopsis.renderer import render_json, render_markdown
+from katopsis.storage import (
+    cleanup_legacy_app_profiles,
+    get_data_dir,
+    load_state,
+    record_scanned_project,
+    save_state,
+)
 from katopsis.updater import check_for_update
 
 ALLOWED_SAVE_FILENAME = "AI_CODEBASE_MAP.md"
@@ -182,11 +189,6 @@ def _launch_app_window(url: str) -> bool:
     browser = _find_chromium_binary()
     if not browser:
         return False
-    profile_dir: Path | None = Path.home() / ".katopsis" / "app-profile"
-    try:
-        profile_dir.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        profile_dir = None
 
     cmd = [
         browser,
@@ -195,8 +197,6 @@ def _launch_app_window(url: str) -> bool:
         "--no-first-run",
         "--no-default-browser-check",
     ]
-    if profile_dir is not None:
-        cmd.append(f"--user-data-dir={profile_dir}")
 
     try:
         subprocess.Popen(
@@ -211,12 +211,12 @@ def _launch_app_window(url: str) -> bool:
 
 
 def _make_handler(
-    initial_path: Path,
+    initial_path: Path | None = None,
     auto_shutdown: bool = False,
 ) -> type[BaseHTTPRequestHandler]:
-    resolved_initial = initial_path.resolve()
+    resolved_initial = initial_path.resolve() if initial_path is not None else None
     session_token = secrets.token_urlsafe(32)
-    scanned_dirs: set[Path] = {resolved_initial}
+    scanned_dirs: set[Path] = {resolved_initial} if resolved_initial is not None else set()
     scanned_lock = threading.Lock()
     shutdown_lock = threading.Lock()
     shutdown_timer: list[threading.Timer | None] = [None]
@@ -351,13 +351,27 @@ def _make_handler(
                 if not self._authorize_api():
                     return
                 _cancel_shutdown()
+                persisted = load_state()
+                last_proj = persisted["last_project"]
+                if last_proj and not Path(last_proj).is_dir():
+                    last_proj = ""
                 self._send_json(
                     {
                         "version": __version__,
-                        "initial_path": str(resolved_initial),
+                        "initial_path": str(resolved_initial) if resolved_initial is not None else "",
+                        "auto_scan": resolved_initial is not None,
+                        "last_project": last_proj,
+                        "recent_paths": persisted["recent_paths"],
+                        "lang": persisted["lang"],
+                        "data_dir": str(get_data_dir()),
                         "app_window": auto_shutdown,
                     }
                 )
+                return
+            if parsed.path == "/api/state":
+                if not self._authorize_api():
+                    return
+                self._send_json({"ok": True, **load_state()})
                 return
             if parsed.path == "/api/locales":
                 if not self._authorize_api():
@@ -406,14 +420,27 @@ def _make_handler(
                 self._send_json({"ok": True})
                 return
 
+            if parsed.path == "/api/state":
+                updated = save_state(body)
+                self._send_json({"ok": True, **updated})
+                return
+
             if parsed.path == "/api/pick-folder":
-                current = str(body.get("current_path") or resolved_initial)
+                fallback_dir = str(resolved_initial) if resolved_initial is not None else str(Path.home())
+                current = str(body.get("current_path") or fallback_dir)
                 picked = _pick_folder_dialog(current)
                 self._send_json({"path": picked})
                 return
 
             if parsed.path == "/api/scan":
-                raw_path = str(body.get("path") or resolved_initial).strip()
+                fallback_scan = str(resolved_initial) if resolved_initial is not None else ""
+                raw_path = str(body.get("path") or fallback_scan).strip()
+                if not raw_path:
+                    self._send_json(
+                        {"ok": False, "error": "Please select a project folder first."},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
                 budget = int(body.get("budget") or 10_000)
                 include_git = bool(body.get("include_git", True))
                 ignores_raw = str(body.get("ignores") or "")
@@ -433,6 +460,7 @@ def _make_handler(
                     )
                     with scanned_lock:
                         scanned_dirs.add(target_dir)
+                    updated_state = record_scanned_project(target_dir)
                     md = render_markdown(cmap)
                     js = render_json(cmap)
                     self._send_json(
@@ -442,6 +470,8 @@ def _make_handler(
                             "json_text": js,
                             "estimated_tokens": estimate_tokens(md),
                             "data": cmap.to_dict(),
+                            "recent_paths": updated_state["recent_paths"],
+                            "last_project": updated_state["last_project"],
                         }
                     )
                 except Exception as exc:  # noqa: BLE001
@@ -498,7 +528,7 @@ def _make_handler(
 
 
 def run_ui(
-    initial_path: Path,
+    initial_path: Path | None = None,
     host: str = "127.0.0.1",
     port: int = 8765,
     open_browser: bool = True,
@@ -506,8 +536,9 @@ def run_ui(
     app_window: bool = True,
 ) -> None:
     """Start the local Katopsis UI server (app window, browser, or optional pywebview)."""
+    threading.Thread(target=cleanup_legacy_app_profiles, daemon=True).start()
     use_app_window = open_browser and not desktop and app_window and _find_chromium_binary() is not None
-    handler_cls = _make_handler(initial_path.resolve(), auto_shutdown=use_app_window)
+    handler_cls = _make_handler(initial_path.resolve() if initial_path is not None else None, auto_shutdown=use_app_window)
     server = ThreadingHTTPServer((host, port), handler_cls)
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}"
