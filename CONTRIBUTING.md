@@ -48,14 +48,21 @@ src/katopsis/
 │   ├── lexical.py     # Tier 2: Masked lexical extractors (TS/JS, Go, Rust, Java, C#, PHP, Dart, etc.)
 │   └── generic.py     # Fallback (Markdown, SQL, GraphQL, Protobuf, .env.example)
 ├── graph.py           # Internal import resolution (relative, TS aliases, PHP PSR-4, Dart packages) & centrality
+├── schemas.py         # Data model & schema extraction (Pydantic, SQLAlchemy, Prisma, SQL, Drizzle, TypeORM, GraphQL, Protobuf)
+├── workspaces.py      # Monorepo hierarchical root index + per-workspace micro-maps (--workspaces)
+├── health.py          # Architecture health & watchouts (import cycles, god-files, orphan modules)
+├── slicer.py          # Deterministic focus slicing & N-hop blast-radius expansion
+├── diff_mode.py       # Diff-aware PR/commit map generation (katopsis diff)
+├── cache.py           # Single-pass incremental per-file extraction cache (katopsis_data/cache)
 ├── budget.py          # Adaptive compression tiers & token budgeting
 ├── renderer.py        # Deterministic Markdown & JSON rendering
 ├── storage.py         # Centralized OS state storage (katopsis_data/state.json)
 ├── i18n.py            # Built-in & drop-in JSON locale loader and AI language resolver
 ├── updater.py         # Opt-in GitHub Releases update checker
 ├── hooks.py           # Built-in Git pre-commit hook installer (install/uninstall/status)
+├── onboarding.py      # One-step project setup (map + hook + AI agent rule)
 ├── engine.py          # 5-stage pipeline orchestrator
-├── cli.py             # CLI commands: scan, check, hook, ui, update, help
+├── cli.py             # CLI commands: init, scan, diff, check, hook, ui, update, help
 └── ui/                # Offline cross-platform local web / pywebview UI
 ```
 

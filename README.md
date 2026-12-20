@@ -96,8 +96,20 @@ See the **[User Guide](docs/USER_GUIDE.md)** for a jargon-free walkthrough.
 katopsis help
 katopsis help scan
 
+# One-step setup: generate map, install pre-commit hook, and add AI agent rule
+katopsis init .
+
 # Generate AI_CODEBASE_MAP.md in the current project
 katopsis scan .
+
+# Focus slice: map only a specific subsystem/symbol/route + its neighbors
+katopsis scan . --focus auth --hops 1
+
+# Monorepo hierarchical maps: root index + per-workspace micro-maps
+katopsis scan . --workspaces
+
+# Diff / PR mode: changed files + upstream blast radius (great for code reviews)
+katopsis diff . --base main
 
 # Include an AI response language directive (e.g. Greek, German, Spanish)
 katopsis scan . --lang el
@@ -110,6 +122,7 @@ katopsis scan . --format json --stdout
 
 # Verify AI_CODEBASE_MAP.md is up to date (exits 1 on drift — ideal for CI/pre-commit)
 katopsis check .
+katopsis check . --fast   # Instant stale check via Git HEAD SHA & status
 
 # Install / manage the Git pre-commit hook (auto-updates map before every commit)
 katopsis hook install .
@@ -141,7 +154,7 @@ You never have to remember to open the UI or re-scan manually. Because scans tak
   ```yaml
   repos:
     - repo: https://github.com/PerseusArkouda/katopsis
-      rev: v0.4.7
+      rev: v0.6.0
       hooks:
         - id: katopsis-scan   # or katopsis-check
   ```
@@ -167,8 +180,8 @@ Katopsis ships with **English (`en`)** and **Greek (`el`)** out of the box, and 
 | **1. Snapshot & Ground Rules** | Git branch/HEAD/dirty status, file & LOC scale, active detail tier, optional AI response language directive, filtered/omitted lockfiles, and pointers to human instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`). |
 | **2. Tech Stack & Commands** | Language breakdown, frameworks, monorepo workspaces, manifests, and verified build/test/lint commands. |
 | **3. Directory Topology** | Path-compressed, role-annotated directory tree with automatic depth and breadth budgeting. |
-| **4. Entry Points, Routes & Symbols** | App entry points, HTTP/API routes with file & line numbers, and centrality-ranked exported symbols (with versioned sibling deduplication). |
-| **5. Dependency Hubs & Flow** | Production-only internal backbone files (excluding test/proof import inflation) and module/layer dependency flow. |
+| **4. Entry Points, Routes, Schemas & Symbols** | App entry points, HTTP/API routes with file & line numbers, extracted data models/schemas (Pydantic, SQLAlchemy, dataclass, Prisma, SQL, Drizzle, TypeORM, GraphQL, Protobuf), and centrality-ranked exported symbols. |
+| **5. Dependency Hubs, Flow & Watchouts** | Production-only internal backbone files (excluding test, proof, generated, and vendored code), module/layer dependency flow, and optional Architecture Watchouts (import cycles, oversized/coupled files, isolated modules). |
 | **6. Recent Git Context** | Working tree changes, recent commits, and meaningful churn hotspots (2+ touches). |
 
 ---

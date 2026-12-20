@@ -81,6 +81,12 @@
           <span class="hint" data-i18n="budget_hint">Controls how much detail to include so your AI assistant stays fast and focused.</span>
         </div>
 
+        <label class="field">
+          <span data-i18n="lbl_focus">Focus Slice (Optional)</span>
+          <input id="focus-input" type="text" data-i18n-placeholder="ph_focus" placeholder="e.g. auth, billing, src/api" />
+          <span class="hint" data-i18n="focus_hint">Slice the map to matching files/symbols plus their callers &amp; dependencies.</span>
+        </label>
+
         <details class="advanced">
           <summary data-i18n="adv_options">Advanced Options</summary>
           <div class="advanced-body">
@@ -129,6 +135,16 @@
           <h3 data-i18n="lbl_rules">Human Rules Found</h3>
           <div id="inst-list" class="chips"></div>
         </div>
+        <div class="meta-block automation-block" id="automation-block">
+          <h3 data-i18n="lbl_automation">Automation &amp; Setup</h3>
+          <div class="automation-row" id="hook-row">
+            <span id="hook-badge" class="hook-badge inactive">Git Hook: Off</span>
+            <button id="hook-toggle-btn" type="button" class="btn secondary compact" data-i18n="btn_hook_install">Enable Hook</button>
+          </div>
+          <button id="init-btn" type="button" class="btn primary full compact" style="margin-top:8px;" data-i18n="btn_auto_setup" data-i18n-title="btn_auto_setup_title" title="Save AI_CODEBASE_MAP.md, enable the pre-commit hook, and add a 1-line rule to AGENTS.md / CLAUDE.md">
+            1-Click Auto-Setup
+          </button>
+        </div>
       </section>
     </aside>
 
@@ -153,6 +169,24 @@
         <div class="callout">
           <strong data-i18n="callout_arch_title">Plain-English Guide:</strong>
           <span data-i18n="callout_arch_body">Core Hubs are the backbone files that many other parts of the project depend on. Module / Layer Flow shows which folders talk to which.</span>
+        </div>
+        <div id="graph-card" class="card graph-card">
+          <div class="graph-head">
+            <h3 data-i18n="card_graph">Interactive Dependency Graph &amp; Blast Radius</h3>
+            <div class="graph-controls">
+              <div class="graph-legend">
+                <span class="legend-item"><i class="legend-dot sel"></i><span data-i18n="legend_selected">Selected</span></span>
+                <span class="legend-item"><i class="legend-dot up"></i><span data-i18n="legend_upstream">Blast Radius</span></span>
+                <span class="legend-item"><i class="legend-dot down"></i><span data-i18n="legend_downstream">Dependencies</span></span>
+              </div>
+              <button id="graph-reset-btn" type="button" class="btn secondary compact" data-i18n="btn_graph_reset">Reset</button>
+              <button id="graph-focus-btn" type="button" class="btn primary compact" disabled data-i18n="btn_graph_focus">Focus Map</button>
+            </div>
+          </div>
+          <div id="graph-wrap" class="graph-wrap">
+            <svg id="dep-graph" class="dep-graph" role="img" aria-label="Interactive dependency graph"></svg>
+          </div>
+          <div id="blast-box" class="blast-box" hidden></div>
         </div>
         <div class="split-cards">
           <div class="card">
@@ -183,6 +217,10 @@
             </table>
           </div>
         </div>
+        <div id="health-card" class="card health-card">
+          <h3 data-i18n="card_health">Architecture Health &amp; Watchouts</h3>
+          <div id="health-body"></div>
+        </div>
       </div>
 
       <div id="tab-symbols" class="tab-pane">
@@ -196,6 +234,10 @@
         <div id="routes-box" class="card" hidden>
           <h3 data-i18n="card_routes">Detected API Routes / Endpoints</h3>
           <div id="routes-list"></div>
+        </div>
+        <div id="models-box" class="card" style="margin-top:12px;" hidden>
+          <h3 data-i18n="card_models">Data Models / Schemas</h3>
+          <div id="models-list"></div>
         </div>
         <div id="symbols-list" class="symbols-list"></div>
       </div>
@@ -243,8 +285,11 @@
             <pre class="mini-code">katopsis help                    # Show all commands &amp; examples
 katopsis help scan               # Detailed help for a command
 katopsis scan .                  # Generate AI_CODEBASE_MAP.md
+katopsis scan . --focus ui       # Slice map to one subsystem + neighbors
 katopsis scan . --lang el        # Add AI response language directive
 katopsis scan . --budget 6000    # Custom size budget
+katopsis diff . --base main      # PR/diff map with blast radius
+katopsis init .                  # 1-step setup: map + hook + agent rule
 katopsis check .                 # Verify map is up to date (CI)
 katopsis hook install .          # Auto-update map before every commit
 katopsis ui .                    # Launch standalone app window
@@ -269,7 +314,7 @@ katopsis hook install .
 # Or via the pre-commit framework (.pre-commit-config.yaml)
 repos:
   - repo: https://github.com/PerseusArkouda/katopsis
-    rev: v0.4.7
+    rev: v0.6.0
     hooks:
       - id: katopsis-scan</pre>
           </article>

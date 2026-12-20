@@ -31,11 +31,14 @@ def get_extractor(language: str) -> BaseExtractor:
 
 
 def extract_file(item: DiscoveredFile) -> FileRecord:
-    """Read a discovered file and return a populated FileRecord."""
-    try:
-        content = Path(item.abs_path).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        content = ""
+    """Extract symbols, imports, and routes using preloaded content when available."""
+    if item.content is not None:
+        content = item.content
+    else:
+        try:
+            content = Path(item.abs_path).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            content = ""
 
     extractor = get_extractor(item.language)
     result: ExtractionResult = extractor.extract(content, item.rel_path, item.language)
@@ -48,6 +51,7 @@ def extract_file(item: DiscoveredFile) -> FileRecord:
         is_test=item.is_test,
         is_config=item.is_config,
         is_entrypoint=item.is_entrypoint,
+        is_generated=item.is_generated,
         role=item.role,
         symbols=result.symbols,
         imports=result.imports,

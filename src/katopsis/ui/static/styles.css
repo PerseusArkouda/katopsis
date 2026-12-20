@@ -414,3 +414,223 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
     margin: 2px 0 0;
   }
 }
+
+.automation-block {
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding-top: 4px;
+}
+.automation-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hook-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+}
+.hook-badge.active {
+  color: var(--ok);
+  border-color: rgba(63, 185, 80, 0.4);
+  background: rgba(63, 185, 80, 0.1);
+}
+.hook-badge.inactive {
+  color: var(--muted);
+}
+.hook-badge.disabled {
+  opacity: 0.7;
+}
+
+.health-card {
+  margin-top: 16px;
+}
+.health-ok {
+  color: var(--ok);
+  font-size: 13px;
+  margin: 0;
+}
+.health-group {
+  margin-top: 10px;
+}
+.health-group:first-child {
+  margin-top: 0;
+}
+.health-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warn);
+  margin-bottom: 4px;
+}
+.health-list {
+  margin: 0;
+  padding-left: 18px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: #c9d1d9;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.graph-card {
+  margin-bottom: 16px;
+}
+.graph-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.graph-head h3 {
+  margin: 0;
+}
+.graph-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.graph-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-right: 4px;
+}
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.legend-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+}
+.legend-dot.sel { background: var(--accent); }
+.legend-dot.up { background: var(--warn); }
+.legend-dot.down { background: #22d3ee; }
+
+.graph-wrap {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: auto;
+  min-height: 120px;
+}
+.dep-graph {
+  display: block;
+  width: 100%;
+  min-width: 680px;
+}
+.graph-edge {
+  fill: none;
+  stroke: #484f58;
+  stroke-width: 1.4;
+  opacity: 0.48;
+  transition: opacity 0.15s ease, stroke 0.15s ease, stroke-width 0.15s ease;
+}
+.graph-edge.up {
+  stroke: var(--warn);
+  stroke-width: 2.2;
+  opacity: 0.95;
+}
+.graph-edge.down {
+  stroke: #22d3ee;
+  stroke-width: 2.2;
+  opacity: 0.95;
+}
+.graph-edge.dim {
+  opacity: 0.1;
+}
+
+.graph-node {
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.graph-node rect {
+  fill: #1c2330;
+  stroke: #3d4756;
+  stroke-width: 1.3;
+  rx: 7;
+  ry: 7;
+}
+.graph-node text {
+  fill: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  pointer-events: none;
+}
+.graph-node:hover rect {
+  stroke: var(--accent);
+}
+.graph-node.selected rect {
+  fill: rgba(59, 130, 246, 0.25);
+  stroke: var(--accent);
+  stroke-width: 2.2;
+}
+.graph-node.up rect {
+  fill: rgba(210, 153, 34, 0.2);
+  stroke: var(--warn);
+  stroke-width: 2;
+}
+.graph-node.down rect {
+  fill: rgba(34, 211, 238, 0.16);
+  stroke: #22d3ee;
+  stroke-width: 2;
+}
+.graph-node.dim {
+  opacity: 0.22;
+}
+.graph-empty {
+  color: var(--muted);
+  font-size: 12.5px;
+  padding: 20px;
+  margin: 0;
+  text-align: center;
+}
+
+.blast-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.blast-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.blast-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-right: 4px;
+}
+.blast-label.up { color: var(--warn); }
+.blast-label.down { color: #22d3ee; }
+
+.data-table tbody tr.clickable-row {
+  cursor: pointer;
+}
+.data-table tbody tr.clickable-row:hover {
+  background: var(--accent-soft);
+}

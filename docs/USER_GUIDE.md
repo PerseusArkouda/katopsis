@@ -72,7 +72,9 @@ When you select a non-English language — or run `katopsis scan . --lang el` fr
 - **`AI_CODEBASE_MAP.md`:** The exact blueprint file that your AI will read.
 - **`Hubs & Flow`:**
   - **Core Dependency Hubs** lists the most important backbone files that many other files rely on.
+  - **Interactive Dependency Graph & Blast Radius:** Click any node (or hub row) to highlight everything that depends on it (upstream blast radius) and everything it depends on (downstream dependencies), or click **Focus Map** to slice the map around that file.
   - **Module / Layer Flow** shows how major folders connect to each other.
+  - **Architecture Health & Watchouts** flags import cycles, oversized/high-coupling files, and isolated modules.
 - **`Symbols & Routes`:** A searchable directory of every API endpoint (like `POST /api/login`) and public function/class in your project.
 - **`Raw JSON`:** Structured data for developers and automation scripts.
 - **`Guide & Help`:** Built-in offline reference, CLI cheatsheet, and locale template download right inside the app.
@@ -84,9 +86,14 @@ When you select a non-English language — or run `katopsis scan . --lang el` fr
 Run `katopsis help` (or `katopsis help <command>`, e.g., `katopsis help scan`) at any time to see all available commands and examples:
 
 ```bash
+katopsis init .                 # 1-step setup: map + Git hook + agent rule
 katopsis scan .                # Generate AI_CODEBASE_MAP.md
+katopsis scan . --focus auth   # Slice map to one subsystem + neighbors
+katopsis diff . --base main    # PR/diff map with upstream blast radius
+katopsis scan . --workspaces   # Root index + per-workspace micro-maps
 katopsis scan . --lang el      # Include AI response language directive
 katopsis check .               # Verify map is up to date (CI / pre-commit)
+katopsis check . --fast        # Instant stale check via Git HEAD & status
 katopsis hook install .        # Auto-update map before every commit
 katopsis hook uninstall .      # Remove Katopsis pre-commit hook
 katopsis update                # Opt-in check for newer releases on GitHub
@@ -111,7 +118,7 @@ You never have to remember to open the UI or re-scan manually. Because scans tak
   ```yaml
   repos:
     - repo: https://github.com/PerseusArkouda/katopsis
-      rev: v0.4.7
+      rev: v0.6.0
       hooks:
         - id: katopsis-scan   # or katopsis-check
   ```

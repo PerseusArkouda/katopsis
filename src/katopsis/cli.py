@@ -35,16 +35,57 @@ def _add_common_scan_args(parser: argparse.ArgumentParser) -> None:
         default="",
         help="Preferred AI response language code or name (e.g. el, de, es)",
     )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Bypass the incremental extraction cache and re-parse all files",
+    )
+    parser.add_argument(
+        "--focus",
+        default="",
+        help="Slice map to files/symbols/routes matching query (comma-separated)",
+    )
+    parser.add_argument(
+        "--hops",
+        type=int,
+        default=1,
+        help="Dependency neighborhood depth for --focus (default: 1)",
+    )
 
 
 def _cmd_scan(args: argparse.Namespace) -> int:
     root = Path(args.path).resolve()
+    if args.workspaces:
+        from katopsis.workspaces import scan_workspaces
+
+        res = scan_workspaces(
+            root,
+            budget_tokens=args.budget,
+            include_git=not args.no_git,
+            lang=args.lang,
+            extra_ignores=set(args.ignore),
+            use_cache=not args.no_cache,
+            write_files=not args.stdout,
+        )
+        if args.stdout:
+            sys.stdout.write(res["root_markdown"])
+            return 0
+        print(
+            f"Generated {res['root_map']} + {len(res['workspaces'])} workspace micro-map(s)"
+        )
+        for ws in res["workspaces"]:
+            print(f"  - {ws['map_path']} ({ws['files']} files, {ws['loc']:,} LOC, ~{ws['tokens']:,} tokens)")
+        return 0
+
     config = ScanConfig(
         root=root,
         budget_tokens=args.budget,
         extra_ignores=set(args.ignore),
         include_git=not args.no_git,
         lang=args.lang,
+        use_cache=not args.no_cache,
+        focus=args.focus,
+        focus_hops=args.hops,
     )
     cmap = scan_codebase(config)
     content = render_json(cmap) if args.format == "json" else render_markdown(cmap)
@@ -66,6 +107,64 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _fast_stale_check(root: Path, map_path: Path) -> tuple[bool, str] | None:
+    """Fast stale check comparing embedded Git HEAD SHA and working tree status."""
+    import re
+    import subprocess
+
+    actual = map_path.read_text(encoding="utf-8", errors="replace")
+    match = re.search(r"-\s+\*\*Git:\*\*\s+branch\s+`[^`]*`\s+@\s+`([0-9a-f]+)`", actual)
+    if not match:
+        return None
+    embedded_sha = match.group(1)
+
+    try:
+        head_proc = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if head_proc.returncode != 0 or not head_proc.stdout.strip():
+            return None
+        live_sha = head_proc.stdout.strip()
+
+        status_proc = subprocess.run(
+            ["git", "status", "--short", "--untracked-files=normal"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+    if live_sha != embedded_sha:
+        return (
+            False,
+            f"STALE: HEAD moved from {embedded_sha} to {live_sha}. Run 'katopsis scan' to update {map_path}.",
+        )
+
+    changes = [
+        line.rstrip()
+        for line in (status_proc.stdout or "").splitlines()
+        if line.strip() and "AI_CODEBASE_MAP.md" not in line
+    ]
+    if changes:
+        return (
+            False,
+            (
+                f"STALE: working tree has {len(changes)} uncommitted change(s) since {embedded_sha}. "
+                f"Run 'katopsis scan' to update {map_path}."
+            ),
+        )
+
+    return True, f"OK (fast): {map_path} matches HEAD {live_sha} and working tree is clean."
+
+
 def _cmd_check(args: argparse.Namespace) -> int:
     root = Path(args.path).resolve()
     out_path = Path(args.output)
@@ -76,12 +175,23 @@ def _cmd_check(args: argparse.Namespace) -> int:
         print(f"DRIFT: {out_path} does not exist. Run 'katopsis scan' to generate it.", file=sys.stderr)
         return 1
 
+    if args.fast and not args.no_git:
+        fast_res = _fast_stale_check(root, out_path)
+        if fast_res is not None:
+            ok, msg = fast_res
+            stream = sys.stdout if ok else sys.stderr
+            print(msg, file=stream)
+            return 0 if ok else 1
+
     config = ScanConfig(
         root=root,
         budget_tokens=args.budget,
         extra_ignores=set(args.ignore),
         include_git=not args.no_git,
         lang=args.lang,
+        use_cache=not args.no_cache,
+        focus=args.focus,
+        focus_hops=args.hops,
     )
     cmap = scan_codebase(config)
     expected = render_markdown(cmap)
@@ -151,16 +261,96 @@ def _cmd_update(args: argparse.Namespace) -> int:
 
 
 _CLI_EPILOG = """Examples:
+  katopsis init .                  One-step setup: map + Git hook + agent rule
   katopsis scan .                  Generate AI_CODEBASE_MAP.md in current folder
+  katopsis scan . --focus auth     Slice map to 'auth' subsystem + neighbors
+  katopsis scan . --workspaces     Generate root index + per-workspace micro-maps
   katopsis scan . --lang el        Include AI response language directive (Greek)
   katopsis scan . --budget 6000    Use a custom token budget
+  katopsis diff . --base main      Generate PR/diff map with blast radius
   katopsis check .                 Verify map is up to date (CI / pre-commit)
+  katopsis check . --fast          Instant stale check via Git HEAD & status
   katopsis hook install .          Install pre-commit hook to keep map updated
   katopsis ui .                    Launch standalone Katopsis UI window
   katopsis ui . --browser          Launch UI in a regular browser tab
   katopsis update                  Opt-in check for newer GitHub releases
   katopsis help scan               Show detailed help for a specific command
 """
+
+
+def _cmd_diff(args: argparse.Namespace) -> int:
+    import json
+
+    from katopsis.diff_mode import build_diff_map, render_diff_markdown
+
+    root = Path(args.path).resolve()
+    try:
+        diff_cmap, meta = build_diff_map(
+            root,
+            base=args.base,
+            hops=args.hops,
+            budget_tokens=args.budget,
+            lang=args.lang,
+            extra_ignores=set(args.ignore),
+            use_cache=not args.no_cache,
+        )
+    except (FileNotFoundError, RuntimeError, OSError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    if args.format == "json":
+        content = json.dumps({"diff": meta, "map": diff_cmap.to_dict()}, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    else:
+        content = render_diff_markdown(diff_cmap, meta)
+
+    if args.output:
+        out_path = Path(args.output)
+        if not out_path.is_absolute():
+            out_path = root / out_path
+        out_path.write_text(content, encoding="utf-8", newline="\n")
+        print(
+            f"Generated {out_path} "
+            f"({len(meta['changed_files'])} changed, {len(meta['upstream_blast_radius'])} impacted callers)"
+        )
+        return 0
+
+    sys.stdout.write(content)
+    return 0
+
+
+def _cmd_init(args: argparse.Namespace) -> int:
+    from katopsis.onboarding import init_project
+
+    root = Path(args.path).resolve()
+    try:
+        res = init_project(
+            root,
+            budget_tokens=args.budget,
+            lang=args.lang,
+            include_git=not args.no_git,
+            extra_ignores=set(args.ignore),
+            install_hook=not args.no_hook,
+            add_agent_rule=not args.no_rule,
+            executable=args.binary or None,
+            use_cache=not args.no_cache,
+        )
+    except (FileNotFoundError, PermissionError, RuntimeError, OSError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    print(
+        f"Map:  {res['map_path']} "
+        f"({res['total_files']} files, {res['total_loc']:,} LOC, ~{res['estimated_tokens']:,} tokens)"
+    )
+    if res["hook_path"]:
+        print(f"Hook: {res['hook_status']} ({res['hook_path']})")
+    else:
+        print(f"Hook: {res['hook_status']}")
+    if res["rule_file"]:
+        print(f"Rule: {res['rule_status']} ({res['rule_file']})")
+    else:
+        print(f"Rule: {res['rule_status']}")
+    return 0
 
 
 def _cmd_hook(args: argparse.Namespace) -> int:
@@ -224,17 +414,56 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command")
 
+    init_p = sub.add_parser(
+        "init",
+        help="One-step project setup: generate map, install Git hook, and add AI agent rule",
+    )
+    _add_common_scan_args(init_p)
+    init_p.add_argument("--no-hook", action="store_true", help="Skip Git pre-commit hook installation")
+    init_p.add_argument("--no-rule", action="store_true", help="Skip adding instruction to AGENTS.md / CLAUDE.md")
+    init_p.add_argument(
+        "--binary",
+        default="",
+        help="Explicit path to katopsis binary for the installed Git hook",
+    )
+    init_p.set_defaults(func=_cmd_init)
+
     scan_p = sub.add_parser("scan", help="Scan a codebase and generate AI_CODEBASE_MAP.md")
     _add_common_scan_args(scan_p)
     scan_p.add_argument("-o", "--output", default="AI_CODEBASE_MAP.md", help="Output file path")
     scan_p.add_argument("--format", choices=("md", "json"), default="md", help="Output format")
     scan_p.add_argument("--stdout", action="store_true", help="Print output to stdout instead of writing a file")
+    scan_p.add_argument(
+        "--workspaces",
+        action="store_true",
+        help="Generate root workspace index + per-workspace AI_CODEBASE_MAP.md micro-maps",
+    )
     scan_p.set_defaults(func=_cmd_scan)
 
     check_p = sub.add_parser("check", help="Exit non-zero if AI_CODEBASE_MAP.md is out of date")
     _add_common_scan_args(check_p)
     check_p.add_argument("-o", "--output", default="AI_CODEBASE_MAP.md", help="Map file to verify")
+    check_p.add_argument(
+        "--fast",
+        action="store_true",
+        help="Fast stale check comparing embedded Git HEAD SHA and working tree status",
+    )
     check_p.set_defaults(func=_cmd_check)
+
+    diff_p = sub.add_parser(
+        "diff",
+        help="Generate a compact PR/diff map with upstream blast radius",
+    )
+    diff_p.add_argument("path", nargs="?", default=".", help="Target Git repository directory (default: .)")
+    diff_p.add_argument("--base", default="", help="Base Git ref to diff against (e.g. main, HEAD~1)")
+    diff_p.add_argument("--hops", type=int, default=1, help="Blast-radius neighborhood depth (default: 1)")
+    diff_p.add_argument("--budget", type=int, default=6_000, help="Target token budget (default: 6000)")
+    diff_p.add_argument("--lang", default="", help="Preferred AI response language code or name")
+    diff_p.add_argument("--ignore", action="append", default=[], help="Additional glob pattern to ignore")
+    diff_p.add_argument("--no-cache", action="store_true", help="Bypass incremental extraction cache")
+    diff_p.add_argument("--format", choices=("md", "json"), default="md", help="Output format")
+    diff_p.add_argument("-o", "--output", default="", help="Optional output file path (default: stdout)")
+    diff_p.set_defaults(func=_cmd_diff)
 
     hook_p = sub.add_parser(
         "hook",

@@ -25,6 +25,8 @@ const state = {
   recentPaths: [],
   userLocalesDir: "",
   appWindow: false,
+  hook: { is_git_repo: false, installed: false, hook_path: "" },
+  selectedNode: "",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -68,6 +70,7 @@ function applyTranslations() {
     renderChips("inst-list", state.data.stack.instruction_files);
     renderArchitecture(state.data);
     renderSymbols($("symbol-filter").value);
+    renderHookStatus();
   }
 }
 
@@ -242,6 +245,12 @@ function renderArchitecture(data) {
     const rec = byPath.get(path);
     if (!rec) continue;
     appendTextRow(hubsBody, [rec.rel_path, rec.in_degree, rec.out_degree, rec.centrality]);
+    const tr = hubsBody.lastElementChild;
+    if (tr) {
+      tr.className = "clickable-row";
+      tr.title = t("graph_hint");
+      tr.addEventListener("click", () => selectGraphNode(rec.rel_path));
+    }
   }
   if (!hubsBody.children.length) {
     const tr = document.createElement("tr");
@@ -267,14 +276,422 @@ function renderArchitecture(data) {
     tr.appendChild(td);
     layersBody.appendChild(tr);
   }
+
+  renderHealth(data.health || {});
+  renderDependencyGraph(data);
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function _svgEl(tag, attrs = {}) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    el.setAttribute(k, String(v));
+  }
+  return el;
+}
+
+function _computeBlastSets(rootNode, edges) {
+  const outMap = new Map();
+  const inMap = new Map();
+  for (const [src, dst] of edges || []) {
+    if (src === dst) continue;
+    if (!outMap.has(src)) outMap.set(src, new Set());
+    outMap.get(src).add(dst);
+    if (!inMap.has(dst)) inMap.set(dst, new Set());
+    inMap.get(dst).add(src);
+  }
+  const bfs = (adj) => {
+    const visited = new Set([rootNode]);
+    const queue = [rootNode];
+    const reached = new Set();
+    while (queue.length) {
+      const cur = queue.shift();
+      for (const nxt of adj.get(cur) || []) {
+        if (!visited.has(nxt)) {
+          visited.add(nxt);
+          reached.add(nxt);
+          queue.push(nxt);
+        }
+      }
+    }
+    return reached;
+  };
+  return { upstream: bfs(inMap), downstream: bfs(outMap) };
+}
+
+function _shortNodeLabel(relPath) {
+  const parts = relPath.split("/");
+  if (parts.length <= 2) return relPath;
+  return `${parts[parts.length - 2]}/${parts[parts.length - 1]}`;
+}
+
+function renderBlastBox(data) {
+  const box = $("blast-box");
+  const focusBtn = $("graph-focus-btn");
+  if (!box || !focusBtn) return;
+
+  const sel = state.selectedNode;
+  if (!sel || !data) {
+    box.hidden = true;
+    box.innerHTML = "";
+    focusBtn.disabled = true;
+    return;
+  }
+
+  focusBtn.disabled = false;
+  const { upstream, downstream } = _computeBlastSets(sel, data.dependency_edges || []);
+  box.innerHTML = "";
+  box.hidden = false;
+
+  const makeRow = (labelText, labelCls, items, emptyText) => {
+    const row = document.createElement("div");
+    row.className = "blast-row";
+    const lbl = document.createElement("span");
+    lbl.className = `blast-label ${labelCls}`;
+    lbl.textContent = labelText;
+    row.appendChild(lbl);
+    if (!items.length) {
+      const span = document.createElement("span");
+      span.className = "muted";
+      span.textContent = emptyText;
+      row.appendChild(span);
+      return row;
+    }
+    for (const p of items.slice(0, 12)) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip clickable";
+      chip.textContent = _shortNodeLabel(p);
+      chip.title = p;
+      chip.addEventListener("click", () => selectGraphNode(p));
+      row.appendChild(chip);
+    }
+    if (items.length > 12) {
+      const more = document.createElement("span");
+      more.className = "muted";
+      more.textContent = `+${items.length - 12}`;
+      row.appendChild(more);
+    }
+    return row;
+  };
+
+  const titleRow = document.createElement("div");
+  titleRow.className = "blast-row";
+  const strong = document.createElement("strong");
+  strong.style.fontFamily = "var(--mono)";
+  strong.textContent = sel;
+  titleRow.appendChild(strong);
+  box.appendChild(titleRow);
+
+  box.appendChild(
+    makeRow(
+      `${t("legend_upstream")} (${upstream.size}):`,
+      "up",
+      [...upstream].sort(),
+      t("none_detected")
+    )
+  );
+  box.appendChild(
+    makeRow(
+      `${t("legend_downstream")} (${downstream.size}):`,
+      "down",
+      [...downstream].sort(),
+      t("none_detected")
+    )
+  );
+}
+
+function selectGraphNode(nodePath) {
+  state.selectedNode = state.selectedNode === nodePath ? "" : nodePath;
+  if (state.data) {
+    renderDependencyGraph(state.data);
+  }
+}
+
+function renderDependencyGraph(data) {
+  const wrap = $("graph-wrap");
+  const svg = $("dep-graph");
+  if (!wrap || !svg) return;
+  svg.innerHTML = "";
+
+  const oldEmpty = wrap.querySelector(".graph-empty");
+  if (oldEmpty) oldEmpty.remove();
+
+  const edgesAll = (data && Array.isArray(data.dependency_edges)) ? data.dependency_edges : [];
+  const byPath = new Map(((data && data.files) || []).map((f) => [f.rel_path, f]));
+
+  const prodEdges = edgesAll.filter(([src, dst]) => {
+    const sf = byPath.get(src);
+    const df = byPath.get(dst);
+    return src !== dst && sf && df && !sf.is_test && !df.is_test;
+  });
+
+  if (!prodEdges.length) {
+    svg.style.display = "none";
+    const p = document.createElement("p");
+    p.className = "graph-empty";
+    p.textContent = t("graph_empty");
+    wrap.appendChild(p);
+    renderBlastBox(null);
+    return;
+  }
+  svg.style.display = "block";
+
+  const involved = new Set();
+  for (const [src, dst] of prodEdges) {
+    involved.add(src);
+    involved.add(dst);
+  }
+
+  // Pick top 24 nodes by centrality + connectivity, always keeping selectedNode if present
+  const sortedNodes = [...involved].sort((a, b) => {
+    const fa = byPath.get(a);
+    const fb = byPath.get(b);
+    return (fb ? fb.centrality : 0) - (fa ? fa.centrality : 0) || a.localeCompare(b);
+  });
+  const keepSet = new Set(sortedNodes.slice(0, 24));
+  if (state.selectedNode && involved.has(state.selectedNode)) {
+    keepSet.add(state.selectedNode);
+  }
+
+  const edges = prodEdges.filter(([s, d]) => keepSet.has(s) && keepSet.has(d));
+  const nodeIds = [...keepSet].sort();
+
+  // Assign deterministic architectural columns (0 = callers/entrypoints, 3 = core hubs)
+  const cols = [[], [], [], []];
+  for (const id of nodeIds) {
+    const rec = byPath.get(id);
+    const inD = rec ? rec.in_degree : 0;
+    const outD = rec ? rec.out_degree : 0;
+    let col = 1;
+    if (rec && (rec.is_entrypoint || rec.routes.length > 0)) {
+      col = 0;
+    } else if (inD === 0 && outD > 0) {
+      col = 0;
+    } else if (outD === 0 && inD > 0) {
+      col = 3;
+    } else if (inD > outD) {
+      col = 2;
+    }
+    cols[col].push(id);
+  }
+
+  const nonEmptyCols = cols.filter((c) => c.length > 0);
+  for (const c of nonEmptyCols) {
+    c.sort((a, b) => {
+      const fa = byPath.get(a);
+      const fb = byPath.get(b);
+      return (fb ? fb.centrality : 0) - (fa ? fa.centrality : 0) || a.localeCompare(b);
+    });
+  }
+
+  const maxRows = Math.max(...nonEmptyCols.map((c) => c.length), 1);
+  const nodeW = 166;
+  const nodeH = 30;
+  const colGap = 54;
+  const rowGap = 14;
+  const padX = 22;
+  const padY = 22;
+
+  const width = padX * 2 + nonEmptyCols.length * nodeW + Math.max(0, nonEmptyCols.length - 1) * colGap;
+  const height = Math.max(180, padY * 2 + maxRows * nodeH + Math.max(0, maxRows - 1) * rowGap);
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(height));
+
+  const defs = _svgEl("defs");
+  const makeMarker = (id, color) => {
+    const marker = _svgEl("marker", {
+      id,
+      viewBox: "0 0 10 10",
+      refX: "9",
+      refY: "5",
+      markerWidth: "6",
+      markerHeight: "6",
+      orient: "auto-start-reverse",
+    });
+    marker.appendChild(_svgEl("path", { d: "M 0 1 L 10 5 L 0 9 z", fill: color }));
+    return marker;
+  };
+  defs.appendChild(makeMarker("arrow-default", "#586069"));
+  defs.appendChild(makeMarker("arrow-up", "#d29922"));
+  defs.appendChild(makeMarker("arrow-down", "#22d3ee"));
+  svg.appendChild(defs);
+
+  const pos = new Map();
+  nonEmptyCols.forEach((colNodes, ci) => {
+    const colHeight = colNodes.length * nodeH + Math.max(0, colNodes.length - 1) * rowGap;
+    const startY = (height - colHeight) / 2;
+    const x = padX + ci * (nodeW + colGap);
+    colNodes.forEach((id, ri) => {
+      pos.set(id, { x, y: startY + ri * (nodeH + rowGap) });
+    });
+  });
+
+  const sel = state.selectedNode && keepSet.has(state.selectedNode) ? state.selectedNode : "";
+  const blast = sel ? _computeBlastSets(sel, prodEdges) : { upstream: new Set(), downstream: new Set() };
+
+  const edgeLayer = _svgEl("g");
+  for (const [src, dst] of edges) {
+    const p1 = pos.get(src);
+    const p2 = pos.get(dst);
+    if (!p1 || !p2) continue;
+    const sameCol = Math.abs(p1.x - p2.x) < 2;
+    let d;
+    if (sameCol) {
+      const x = p1.x + nodeW;
+      const y1 = p1.y + nodeH / 2;
+      const y2 = p2.y + nodeH / 2;
+      const bend = 34;
+      d = `M ${x} ${y1} C ${x + bend} ${y1}, ${x + bend} ${y2}, ${x} ${y2}`;
+    } else if (p1.x < p2.x) {
+      const x1 = p1.x + nodeW;
+      const y1 = p1.y + nodeH / 2;
+      const x2 = p2.x;
+      const y2 = p2.y + nodeH / 2;
+      const mid = (x1 + x2) / 2;
+      d = `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
+    } else {
+      const x1 = p1.x;
+      const y1 = p1.y + nodeH / 2;
+      const x2 = p2.x + nodeW;
+      const y2 = p2.y + nodeH / 2;
+      const mid = (x1 + x2) / 2;
+      d = `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
+    }
+
+    let cls = "graph-edge";
+    let marker = "url(#arrow-default)";
+    if (sel) {
+      const isUpEdge = (dst === sel || blast.upstream.has(dst)) && blast.upstream.has(src);
+      const isDownEdge = (src === sel || blast.downstream.has(src)) && blast.downstream.has(dst);
+      if (isUpEdge) {
+        cls += " up";
+        marker = "url(#arrow-up)";
+      } else if (isDownEdge) {
+        cls += " down";
+        marker = "url(#arrow-down)";
+      } else {
+        cls += " dim";
+      }
+    }
+    edgeLayer.appendChild(_svgEl("path", { d, class: cls, "marker-end": marker }));
+  }
+  svg.appendChild(edgeLayer);
+
+  const nodeLayer = _svgEl("g");
+  for (const id of nodeIds) {
+    const p = pos.get(id);
+    if (!p) continue;
+    let cls = "graph-node";
+    if (sel) {
+      if (id === sel) cls += " selected";
+      else if (blast.upstream.has(id)) cls += " up";
+      else if (blast.downstream.has(id)) cls += " down";
+      else cls += " dim";
+    }
+    const g = _svgEl("g", { class: cls, transform: `translate(${p.x}, ${p.y})` });
+    const title = _svgEl("title");
+    const rec = byPath.get(id);
+    title.textContent = rec
+      ? `${id} (${rec.in_degree} in / ${rec.out_degree} out, score ${rec.centrality})`
+      : id;
+    g.appendChild(title);
+    g.appendChild(_svgEl("rect", { width: nodeW, height: nodeH }));
+    const label = _svgEl("text", { x: nodeW / 2, y: nodeH / 2 + 4, "text-anchor": "middle" });
+    const short = _shortNodeLabel(id);
+    label.textContent = short.length > 22 ? "…" + short.slice(-21) : short;
+    g.appendChild(label);
+    g.addEventListener("click", () => selectGraphNode(id));
+    nodeLayer.appendChild(g);
+  }
+  svg.appendChild(nodeLayer);
+
+  renderBlastBox(data);
+}
+
+function renderHookStatus() {
+  const badge = $("hook-badge");
+  const btn = $("hook-toggle-btn");
+  if (!badge || !btn) return;
+  const h = state.hook || { is_git_repo: false, installed: false };
+  if (!h.is_git_repo) {
+    badge.className = "hook-badge disabled";
+    badge.textContent = t("hook_not_git");
+    btn.disabled = true;
+    btn.textContent = t("btn_hook_install");
+    return;
+  }
+  btn.disabled = false;
+  if (h.installed) {
+    badge.className = "hook-badge active";
+    badge.textContent = t("hook_active");
+    btn.textContent = t("btn_hook_remove");
+  } else {
+    badge.className = "hook-badge inactive";
+    badge.textContent = t("hook_inactive");
+    btn.textContent = t("btn_hook_install");
+  }
+}
+
+function _appendHealthGroup(container, title, items) {
+  if (!items || !items.length) return;
+  const group = document.createElement("div");
+  group.className = "health-group";
+  const label = document.createElement("div");
+  label.className = "health-label";
+  label.textContent = title;
+  const ul = document.createElement("ul");
+  ul.className = "health-list";
+  for (const text of items) {
+    const li = document.createElement("li");
+    li.textContent = text;
+    ul.appendChild(li);
+  }
+  group.appendChild(label);
+  group.appendChild(ul);
+  container.appendChild(group);
+}
+
+function renderHealth(health) {
+  const body = $("health-body");
+  if (!body) return;
+  body.innerHTML = "";
+  const cycles = Array.isArray(health.cycles) ? health.cycles : [];
+  const gods = Array.isArray(health.god_files) ? health.god_files : [];
+  const orphans = Array.isArray(health.orphan_files) ? health.orphan_files : [];
+
+  if (!cycles.length && !gods.length && !orphans.length) {
+    const p = document.createElement("p");
+    p.className = "health-ok";
+    p.textContent = t("health_clean");
+    body.appendChild(p);
+    return;
+  }
+
+  _appendHealthGroup(
+    body,
+    t("health_cycles"),
+    cycles.map((c) => c.join(" -> "))
+  );
+  _appendHealthGroup(
+    body,
+    t("health_god_files"),
+    gods.map(([path, loc, inDeg, outDeg]) => `${path} (${loc.toLocaleString()} LOC, ${inDeg} in / ${outDeg} out)`)
+  );
+  _appendHealthGroup(body, t("health_orphans"), orphans);
 }
 
 function renderSymbols(filter = "") {
   const container = $("symbols-list");
   const routesBox = $("routes-box");
   const routesList = $("routes-list");
+  const modelsBox = $("models-box");
+  const modelsList = $("models-list");
   container.innerHTML = "";
   routesList.innerHTML = "";
+  if (modelsList) modelsList.innerHTML = "";
 
   if (!state.data) return;
   const q = filter.trim().toLowerCase();
@@ -293,6 +710,26 @@ function renderSymbols(filter = "") {
     }
   } else {
     routesBox.hidden = true;
+  }
+
+  if (modelsBox && modelsList) {
+    const models = (state.data.data_models || []).filter(
+      (m) =>
+        !q ||
+        `${m.kind} ${m.name} ${m.file} ${(m.fields || []).join(" ")}`.toLowerCase().includes(q)
+    );
+    if (models.length) {
+      modelsBox.hidden = false;
+      for (const m of models) {
+        const div = document.createElement("div");
+        div.className = "sym-items";
+        const fStr = m.fields && m.fields.length ? `: ${m.fields.join(", ")}` : "";
+        div.textContent = `[${m.kind}] ${m.name}  (${m.file}:${m.line})${fStr}`;
+        modelsList.appendChild(div);
+      }
+    } else {
+      modelsBox.hidden = true;
+    }
   }
 
   const files = [...state.data.files]
@@ -359,6 +796,7 @@ async function runScan() {
         ignores: $("ignores-input").value,
         include_git: $("git-input").checked,
         lang: state.lang,
+        focus: $("focus-input") ? $("focus-input").value.trim() : "",
       }),
     });
     const payload = await res.json();
@@ -371,6 +809,8 @@ async function runScan() {
     state.jsonText = payload.json_text;
     state.data = payload.data;
     state.scannedPath = state.data.root_path || path;
+    state.hook = payload.hook || { is_git_repo: false, installed: false, hook_path: "" };
+    state.selectedNode = "";
 
     if (Array.isArray(payload.recent_paths)) {
       setRecentPaths(payload.recent_paths, false);
@@ -404,6 +844,7 @@ async function runScan() {
     renderChips("inst-list", state.data.stack.instruction_files);
     renderArchitecture(state.data);
     renderSymbols($("symbol-filter").value);
+    renderHookStatus();
 
     setStatus(t("status_ready", { count: state.data.total_files.toLocaleString() }), "ok");
   } catch (err) {
@@ -562,6 +1003,30 @@ async function init() {
 
   $("scan-btn").addEventListener("click", runScan);
 
+  if ($("focus-input")) {
+    $("focus-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        runScan();
+      }
+    });
+  }
+
+  if ($("graph-reset-btn")) {
+    $("graph-reset-btn").addEventListener("click", () => {
+      state.selectedNode = "";
+      if (state.data) renderDependencyGraph(state.data);
+    });
+  }
+
+  if ($("graph-focus-btn")) {
+    $("graph-focus-btn").addEventListener("click", () => {
+      if (!state.selectedNode) return;
+      $("focus-input").value = state.selectedNode;
+      runScan();
+    });
+  }
+
   $("update-btn").addEventListener("click", async () => {
     const btn = $("update-btn");
     const link = $("update-link");
@@ -642,6 +1107,85 @@ async function init() {
       }
     } catch (err) {
       setStatus(err.message || t("status_save_failed"), "err");
+    }
+  });
+
+  $("hook-toggle-btn").addEventListener("click", async () => {
+    const targetPath = state.scannedPath || $("path-input").value;
+    if (!targetPath) return;
+    const btn = $("hook-toggle-btn");
+    const enable = !state.hook.installed;
+    btn.disabled = true;
+    try {
+      const res = await fetch("/api/hook-toggle", {
+        method: "POST",
+        headers: apiHeaders(true),
+        body: JSON.stringify({
+          path: targetPath,
+          enable,
+          budget: Number($("budget-input").value),
+          lang: state.lang,
+          ignores: $("ignores-input").value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || t("status_save_failed"));
+      }
+      state.hook = {
+        is_git_repo: Boolean(data.is_git_repo),
+        installed: Boolean(data.installed),
+        hook_path: data.hook_path || "",
+      };
+      renderHookStatus();
+      setStatus(t(state.hook.installed ? "status_hook_enabled" : "status_hook_removed"), "ok");
+    } catch (err) {
+      setStatus(err.message || t("status_save_failed"), "err");
+      renderHookStatus();
+    }
+  });
+
+  $("init-btn").addEventListener("click", async () => {
+    const targetPath = state.scannedPath || $("path-input").value;
+    if (!targetPath) {
+      setStatus(t("status_enter_folder"), "err");
+      return;
+    }
+    const btn = $("init-btn");
+    btn.disabled = true;
+    try {
+      const res = await fetch("/api/init-project", {
+        method: "POST",
+        headers: apiHeaders(true),
+        body: JSON.stringify({
+          path: targetPath,
+          budget: Number($("budget-input").value),
+          lang: state.lang,
+          ignores: $("ignores-input").value,
+          include_git: $("git-input").checked,
+          install_hook: true,
+          add_agent_rule: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || t("status_save_failed"));
+      }
+      if (data.hook) {
+        state.hook = data.hook;
+        renderHookStatus();
+      }
+      setStatus(
+        t("status_init_done", {
+          rule: data.rule_file || "AGENTS.md",
+          hook: data.hook_status,
+        }),
+        "ok"
+      );
+    } catch (err) {
+      setStatus(err.message || t("status_save_failed"), "err");
+    } finally {
+      btn.disabled = false;
     }
   });
 

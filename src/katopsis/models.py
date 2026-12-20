@@ -22,6 +22,15 @@ class RouteInfo:
     handler: str = ""
 
 
+@dataclass(frozen=True)
+class DataModelInfo:
+    name: str
+    kind: str  # pydantic, sqlalchemy, dataclass, prisma, table, drizzle, typeorm, graphql, protobuf
+    file: str
+    line: int
+    fields: tuple[str, ...] = ()
+
+
 @dataclass
 class DiscoveredFile:
     rel_path: str  # Always POSIX ('/')
@@ -32,7 +41,10 @@ class DiscoveredFile:
     is_test: bool = False
     is_config: bool = False
     is_entrypoint: bool = False
+    is_generated: bool = False
     role: str = ""
+    mtime_ns: int = 0
+    content: str | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -44,6 +56,7 @@ class FileRecord:
     is_test: bool = False
     is_config: bool = False
     is_entrypoint: bool = False
+    is_generated: bool = False
     role: str = ""
     symbols: list[SymbolInfo] = field(default_factory=list)
     imports: list[str] = field(default_factory=list)
@@ -81,6 +94,13 @@ class StackInfo:
     instruction_files: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class HealthReport:
+    cycles: list[list[str]] = field(default_factory=list)
+    god_files: list[tuple[str, int, int, int]] = field(default_factory=list)
+    orphan_files: list[str] = field(default_factory=list)
+
+
 @dataclass
 class CodebaseMap:
     repo_name: str
@@ -99,6 +119,10 @@ class CodebaseMap:
     routes: list[RouteInfo] = field(default_factory=list)
     omitted_files: list[str] = field(default_factory=list)
     ai_language: str = ""
+    health: HealthReport = field(default_factory=HealthReport)
+    focus_query: str = ""
+    focus_matched: list[str] = field(default_factory=list)
+    data_models: list[DataModelInfo] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

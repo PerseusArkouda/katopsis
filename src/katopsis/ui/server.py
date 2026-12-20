@@ -19,7 +19,13 @@ from urllib.parse import urlparse
 from katopsis import __version__
 from katopsis.budget import estimate_tokens
 from katopsis.engine import ScanConfig, scan_codebase
+from katopsis.hooks import (
+    get_hook_status,
+    install_pre_commit_hook,
+    uninstall_pre_commit_hook,
+)
 from katopsis.i18n import get_primary_user_locales_dir, load_locales
+from katopsis.onboarding import init_project
 from katopsis.renderer import render_json, render_markdown
 from katopsis.storage import (
     cleanup_legacy_app_profiles,
@@ -220,6 +226,13 @@ def _make_handler(
     scanned_lock = threading.Lock()
     shutdown_lock = threading.Lock()
     shutdown_timer: list[threading.Timer | None] = [None]
+
+    def _safe_hook_status(target_dir: Path) -> dict[str, Any]:
+        try:
+            hook_path, installed = get_hook_status(target_dir)
+            return {"is_git_repo": True, "installed": installed, "hook_path": str(hook_path)}
+        except RuntimeError:
+            return {"is_git_repo": False, "installed": False, "hook_path": ""}
 
     def _cancel_shutdown() -> None:
         with shutdown_lock:
@@ -453,6 +466,9 @@ def _make_handler(
                     ignores_raw = str(body.get("ignores") or "")
                     extra_ignores = {p.strip() for p in ignores_raw.split(",") if p.strip()}
                     lang = str(body.get("lang") or "").strip()
+                    focus = str(body.get("focus") or "").strip()
+                    raw_hops = body.get("hops")
+                    focus_hops = 1 if raw_hops in (None, "") else max(0, int(raw_hops))
 
                     target_dir = Path(raw_path).expanduser().resolve()
                     cmap = scan_codebase(
@@ -462,6 +478,8 @@ def _make_handler(
                             extra_ignores=extra_ignores,
                             include_git=include_git,
                             lang=lang,
+                            focus=focus,
+                            focus_hops=focus_hops,
                         )
                     )
                     with scanned_lock:
@@ -478,8 +496,105 @@ def _make_handler(
                             "data": cmap.to_dict(),
                             "recent_paths": updated_state["recent_paths"],
                             "last_project": updated_state["last_project"],
+                            "hook": _safe_hook_status(target_dir),
                         }
                     )
+                except Exception as exc:  # noqa: BLE001
+                    self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if parsed.path == "/api/hook-status":
+                raw_path = str(body.get("path") or "").strip()
+                if not raw_path:
+                    self._send_json(
+                        {"ok": False, "error": "Missing path."},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                target_dir = Path(raw_path).expanduser().resolve()
+                with scanned_lock:
+                    is_allowed_dir = target_dir in scanned_dirs
+                if not is_allowed_dir:
+                    self._send_json(
+                        {"ok": False, "error": "Target directory must be scanned first."},
+                        status=HTTPStatus.FORBIDDEN,
+                    )
+                    return
+                self._send_json({"ok": True, **_safe_hook_status(target_dir)})
+                return
+
+            if parsed.path == "/api/hook-toggle":
+                raw_path = str(body.get("path") or "").strip()
+                if not raw_path:
+                    self._send_json(
+                        {"ok": False, "error": "Missing path."},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                enable = bool(body.get("enable"))
+                try:
+                    target_dir = Path(raw_path).expanduser().resolve()
+                    with scanned_lock:
+                        is_allowed_dir = target_dir in scanned_dirs
+                    if not is_allowed_dir:
+                        self._send_json(
+                            {"ok": False, "error": "Target directory must be scanned before updating hooks."},
+                            status=HTTPStatus.FORBIDDEN,
+                        )
+                        return
+                    if enable:
+                        raw_budget = body.get("budget")
+                        budget_val = None if raw_budget in (None, "") else int(raw_budget)
+                        lang_val = str(body.get("lang") or "").strip()
+                        ignores_raw = str(body.get("ignores") or "")
+                        ignores_list = [p.strip() for p in ignores_raw.split(",") if p.strip()]
+                        install_pre_commit_hook(
+                            target_dir,
+                            budget=budget_val if budget_val and budget_val != 10_000 else None,
+                            lang=lang_val,
+                            extra_ignores=ignores_list or None,
+                        )
+                    else:
+                        uninstall_pre_commit_hook(target_dir)
+                    self._send_json({"ok": True, **_safe_hook_status(target_dir)})
+                except Exception as exc:  # noqa: BLE001
+                    self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if parsed.path == "/api/init-project":
+                raw_path = str(body.get("path") or "").strip()
+                if not raw_path:
+                    self._send_json(
+                        {"ok": False, "error": "Missing path."},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                try:
+                    target_dir = Path(raw_path).expanduser().resolve()
+                    with scanned_lock:
+                        is_allowed_dir = target_dir in scanned_dirs
+                    if not is_allowed_dir:
+                        self._send_json(
+                            {"ok": False, "error": "Target directory must be scanned before auto-setup."},
+                            status=HTTPStatus.FORBIDDEN,
+                        )
+                        return
+                    raw_budget = body.get("budget")
+                    budget_val = 10_000 if raw_budget in (None, "") else int(raw_budget)
+                    include_git = bool(body.get("include_git", True))
+                    ignores_raw = str(body.get("ignores") or "")
+                    extra_ignores = {p.strip() for p in ignores_raw.split(",") if p.strip()}
+                    lang_val = str(body.get("lang") or "").strip()
+                    summary = init_project(
+                        target_dir,
+                        budget_tokens=budget_val,
+                        lang=lang_val,
+                        include_git=include_git,
+                        extra_ignores=extra_ignores,
+                        install_hook=bool(body.get("install_hook", True)),
+                        add_agent_rule=bool(body.get("add_agent_rule", True)),
+                    )
+                    self._send_json({"ok": True, **summary, "hook": _safe_hook_status(target_dir)})
                 except Exception as exc:  # noqa: BLE001
                     self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
                 return

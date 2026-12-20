@@ -5,12 +5,30 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from katopsis.budget import compute_budget_plan
+from katopsis.cache import (
+    cache_entry_to_models,
+    cache_entry_to_record,
+    is_cache_hit,
+    load_repo_cache,
+    record_to_cache_entry,
+    save_repo_cache,
+)
 from katopsis.discovery import discover_files_detailed
 from katopsis.extractors import extract_file
 from katopsis.git_info import collect_git_context
 from katopsis.graph import build_dependency_graph
+from katopsis.health import analyze_health
 from katopsis.i18n import resolve_ai_language
-from katopsis.models import CodebaseMap, FileRecord, GitContext, RouteInfo
+from katopsis.models import (
+    CodebaseMap,
+    DataModelInfo,
+    DiscoveredFile,
+    FileRecord,
+    GitContext,
+    RouteInfo,
+)
+from katopsis.schemas import extract_data_models
+from katopsis.slicer import find_focus_seeds, slice_codebase_map
 from katopsis.stack import detect_stack
 
 
@@ -23,6 +41,9 @@ class ScanConfig:
     include_git: bool = True
     workers: int | None = None
     lang: str = ""
+    use_cache: bool = True
+    focus: str = ""
+    focus_hops: int = 1
 
 
 def scan_codebase(config: ScanConfig) -> CodebaseMap:
@@ -31,27 +52,68 @@ def scan_codebase(config: ScanConfig) -> CodebaseMap:
     if not root.is_dir():
         raise FileNotFoundError(f"Directory not found: {root}")
 
-    # Stage 1: Discovery & Git context
+    cache_entries = load_repo_cache(root) if config.use_cache else {}
+
+    # Stage 1: Single-pass Discovery (cache-aware) & Git context
     discovered, omitted_files = discover_files_detailed(
         root,
         max_file_size=config.max_file_size,
         extra_ignores=config.extra_ignores,
+        cache_entries=cache_entries if config.use_cache else None,
     )
     git_ctx = collect_git_context(root) if config.include_git else GitContext(is_git_repo=False)
 
     # Stage 2: Stack, workspaces, commands & instruction files
     stack = detect_stack(root, discovered)
 
-    # Stage 3: Parallel extraction (sorted deterministically by rel_path afterward)
+    # Stage 3: Incremental cache reuse + parallel extraction for misses
     file_records: list[FileRecord] = []
-    if discovered:
-        max_workers = config.workers or min(8, max(1, len(discovered)))
-        with ThreadPoolExecutor(max_workers=max_workers) as pool:
-            file_records = list(pool.map(extract_file, discovered))
-        file_records.sort(key=lambda r: r.rel_path)
+    data_models: list[DataModelInfo] = []
+    cache_misses: list[DiscoveredFile] = []
+    new_cache_entries: dict[str, dict] = {}
+    cache_dirty = False
 
-    # Stage 4: Dependency graph & centrality ranking
+    for item in discovered:
+        cached = cache_entries.get(item.rel_path) if config.use_cache else None
+        if config.use_cache and item.content is None and is_cache_hit(cached, item.size_bytes, item.mtime_ns):
+            file_records.append(cache_entry_to_record(item, cached))  # type: ignore[arg-type]
+            data_models.extend(cache_entry_to_models(cached))  # type: ignore[arg-type]
+            new_cache_entries[item.rel_path] = cached  # type: ignore[assignment]
+        else:
+            cache_misses.append(item)
+
+    if cache_misses:
+        cache_dirty = True
+        max_workers = config.workers or min(8, max(1, len(cache_misses)))
+
+        def _extract_bundle(item: DiscoveredFile) -> tuple[FileRecord, list[DataModelInfo]]:
+            rec = extract_file(item)
+            text = item.content
+            if text is None:
+                try:
+                    text = Path(item.abs_path).read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    text = ""
+            models = [] if item.is_test else extract_data_models(text, item.rel_path, item.language)
+            return rec, models
+
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            extracted = list(pool.map(_extract_bundle, cache_misses))
+        for item, (rec, models) in zip(cache_misses, extracted):
+            file_records.append(rec)
+            data_models.extend(models)
+            if config.use_cache:
+                new_cache_entries[item.rel_path] = record_to_cache_entry(item, rec, models)
+
+    file_records.sort(key=lambda r: r.rel_path)
+    data_models.sort(key=lambda m: (m.file, m.line, m.name))
+
+    if config.use_cache and (cache_dirty or len(new_cache_entries) != len(cache_entries)):
+        save_repo_cache(root, new_cache_entries)
+
+    # Stage 4: Dependency graph, centrality ranking & architecture health
     edges, hub_files, layer_edges = build_dependency_graph(file_records, git_ctx, root=root)
+    health = analyze_health(file_records, edges)
 
     # Collect entrypoints & routes deterministically
     entrypoints = sorted(f.rel_path for f in file_records if f.is_entrypoint)
@@ -64,7 +126,7 @@ def scan_codebase(config: ScanConfig) -> CodebaseMap:
     total_loc = sum(f.loc for f in file_records)
     plan = compute_budget_plan(total_files, config.budget_tokens)
 
-    return CodebaseMap(
+    cmap = CodebaseMap(
         repo_name=root.name,
         root_path=str(root),
         total_files=total_files,
@@ -81,4 +143,11 @@ def scan_codebase(config: ScanConfig) -> CodebaseMap:
         routes=routes,
         omitted_files=omitted_files,
         ai_language=resolve_ai_language(config.lang),
+        health=health,
+        data_models=data_models,
     )
+    focus_query = config.focus.strip()
+    if focus_query:
+        seeds = find_focus_seeds(file_records, focus_query)
+        return slice_codebase_map(cmap, seeds, label=focus_query, hops=config.focus_hops)
+    return cmap

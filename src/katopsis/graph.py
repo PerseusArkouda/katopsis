@@ -514,14 +514,17 @@ def build_dependency_graph(
             + version_adj
             + (0.5 if f.role in {"core", "models", "routes"} else 0.0)
             - (3.5 if f.is_test else 0.0)
+            - (2.0 if f.is_generated else 0.0)
             - (1.5 if f.is_config or f.language == "Markdown" else 0.0)
         )
         f.centrality = round(score, 2)
 
     edges = sorted(edges_set)
 
-    # Top hub files (non-test files with highest in_degree, tie-break by centrality & path)
-    hub_candidates = [f for f in files if not f.is_test and f.in_degree > 0]
+    # Top hub files (non-test, non-generated files with highest in_degree, tie-break by centrality & path)
+    hub_candidates = [
+        f for f in files if not f.is_test and not f.is_generated and f.in_degree > 0
+    ]
     hub_candidates.sort(key=lambda f: (-f.in_degree, -f.centrality, f.rel_path))
     hub_files = [f.rel_path for f in hub_candidates[:12]]
 
