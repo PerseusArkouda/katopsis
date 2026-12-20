@@ -103,5 +103,10 @@
   "status_downloaded_template": "Downloaded en.json template.",
   "ai_prompt_prefix": "Here is the deterministic codebase map for my project. Use it as ground truth to understand the architecture, files, routes, and commands before answering my request:",
   "sym_lines": "lines",
-  "sym_importance": "importance"
+  "sym_importance": "importance",
+  "guide_auto_title": "Keep Your Map Always Up to Date (Zero Manual Chores)",
+  "guide_auto_p": "You don't need to open the UI or re-scan manually. Because scans take under a second with zero background daemon or MCP server, you can keep AI_CODEBASE_MAP.md permanently fresh in one line:",
+  "guide_auto_li1": "AI Agent Rule: Add a 1-line instruction in AGENTS.md, CLAUDE.md, or .cursorrules so your agent runs katopsis scan . before committing.",
+  "guide_auto_li2": "Git pre-commit hook: Automatically run katopsis scan . and stage AI_CODEBASE_MAP.md on every commit.",
+  "guide_auto_li3": "CI Drift Check: Run katopsis check . in CI to fail pull requests when the map falls out of sync."
 }

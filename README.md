@@ -118,6 +118,23 @@ katopsis update --apply
 
 ---
 
+## Keep `AI_CODEBASE_MAP.md` Always Up to Date (Zero Manual Chores)
+
+You never have to remember to open the UI or re-scan manually. Because scans take `<1s` and are deterministic, keeping the map permanently fresh takes one line — with zero background daemon or MCP server:
+
+- **AI Agent Rule** (add to `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`):
+  ```markdown
+  Read `AI_CODEBASE_MAP.md` before exploring the repo. After structural changes (or before committing), run `katopsis scan .` to keep the map up to date.
+  ```
+- **Git `pre-commit` hook** (`.git/hooks/pre-commit`):
+  ```bash
+  #!/bin/sh
+  katopsis scan . && git add AI_CODEBASE_MAP.md
+  ```
+- **CI Drift Check:** Add `katopsis check .` to your workflow so pull requests fail if the map drifts out of sync.
+
+---
+
 ## Custom Languages (Drop-In Translations)
 
 Katopsis ships with **English (`en`)** and **Greek (`el`)** out of the box, and automatically discovers any custom translation JSON file you add:

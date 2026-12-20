@@ -92,6 +92,23 @@ katopsis update                # Opt-in check for newer releases on GitHub
 
 ---
 
+## Keep `AI_CODEBASE_MAP.md` Always Up to Date (Zero Manual Chores)
+
+You never have to remember to open the UI or re-scan manually. Because scans take `<1s` and are deterministic, keeping the map permanently fresh takes one line — with zero background daemon or MCP server:
+
+- **AI Agent Rule** (add to `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`):
+  ```markdown
+  Read `AI_CODEBASE_MAP.md` before exploring the repo. After structural changes (or before committing), run `katopsis scan .` to keep the map up to date.
+  ```
+- **Git `pre-commit` hook** (`.git/hooks/pre-commit`):
+  ```bash
+  #!/bin/sh
+  katopsis scan . && git add AI_CODEBASE_MAP.md
+  ```
+- **CI Drift Check:** Add `katopsis check .` to your workflow so pull requests fail if the map drifts out of sync.
+
+---
+
 ## Frequently Asked Questions
 
 **Will Katopsis overwrite my `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`?**
@@ -104,4 +121,4 @@ No. Katopsis ignores `.env` files and only extracts variable names (never values
 Never during scans or startup. The only network request is the strictly opt-in **Check Updates** button (or `katopsis update` command).
 
 **When should I re-run Katopsis?**
-Whenever you add new features, create new folders/routes, or before starting a new AI coding session after big changes.
+You can automate it completely (via a 1-line rule in `AGENTS.md`/`CLAUDE.md` or a Git `pre-commit` hook), or re-run manually whenever you add new features, folders, or routes.

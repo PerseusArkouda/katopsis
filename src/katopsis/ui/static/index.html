@@ -250,6 +250,22 @@ katopsis ui .                    # Launch standalone app window
 katopsis ui . --browser          # Launch in regular browser tab
 katopsis update                  # Opt-in check for newer releases</pre>
           </article>
+
+          <article class="card guide-card" style="grid-column: 1 / -1;">
+            <h3 data-i18n="guide_auto_title">Keep Your Map Always Up to Date (Zero Manual Chores)</h3>
+            <p data-i18n="guide_auto_p"></p>
+            <ul>
+              <li data-i18n="guide_auto_li1"></li>
+              <li data-i18n="guide_auto_li2"></li>
+              <li data-i18n="guide_auto_li3"></li>
+            </ul>
+            <pre class="mini-code"># AGENTS.md / CLAUDE.md / .cursorrules
+Read AI_CODEBASE_MAP.md before exploring the repo. After structural changes (or before committing), run `katopsis scan .` to keep it up to date.
+
+# .git/hooks/pre-commit
+#!/bin/sh
+katopsis scan . &amp;&amp; git add AI_CODEBASE_MAP.md</pre>
+          </article>
         </div>
       </div>
     </section>
