@@ -71,6 +71,7 @@ function applyTranslations() {
 function setStatus(msg, kind = "") {
   const el = $("status-msg");
   el.textContent = msg;
+  el.title = msg;
   el.className = "status" + (kind ? ` ${kind}` : "");
 }
 

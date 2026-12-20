@@ -365,3 +365,52 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 @media (max-width: 960px) {
   .topbar-divider { display: none; }
 }
+
+.brand { flex-shrink: 0; }
+.topbar-right { flex-shrink: 0; }
+
+.topbar .status {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 520px;
+  margin: 0 8px;
+  padding: 6px 12px;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease, opacity 0.2s ease;
+}
+.topbar .status:empty {
+  opacity: 0;
+  border-color: transparent;
+  background: transparent;
+  pointer-events: none;
+}
+.topbar .status.ok {
+  color: var(--ok);
+  border-color: rgba(63, 185, 80, 0.35);
+  background: rgba(63, 185, 80, 0.08);
+}
+.topbar .status.err {
+  color: var(--err);
+  border-color: rgba(248, 81, 73, 0.4);
+  background: rgba(248, 81, 73, 0.08);
+}
+
+@media (max-width: 1120px) {
+  .topbar { flex-wrap: wrap; }
+  .topbar .status {
+    order: 3;
+    flex: 1 0 100%;
+    max-width: none;
+    margin: 2px 0 0;
+  }
+}
