@@ -109,6 +109,28 @@ PHP_FRAMEWORK_MAP: dict[str, str] = {
 }
 
 
+def _strip_toml_comment(line: str) -> str:
+    """Strip inline # comment outside single- or double-quoted strings."""
+    quote = ""
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if quote:
+            if ch == "\\" and quote == '"' and i + 1 < n:
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        else:
+            if ch in ('"', "'"):
+                quote = ch
+            elif ch == "#":
+                return line[:i]
+        i += 1
+    return line
+
+
 def _parse_toml_minimal(text: str) -> dict[str, Any]:
     """Minimal deterministic TOML reader for Python 3.10 fallback."""
     if tomllib is not None:
@@ -117,8 +139,11 @@ def _parse_toml_minimal(text: str) -> dict[str, Any]:
 
     data: dict[str, Any] = {}
     current_section: dict[str, Any] = data
-    for raw_line in text.splitlines():
-        line = raw_line.split("#", 1)[0].strip()
+    lines = text.splitlines()
+    idx = 0
+    while idx < len(lines):
+        line = _strip_toml_comment(lines[idx]).strip()
+        idx += 1
         if not line:
             continue
         if line.startswith("[") and line.endswith("]") and not line.startswith("[["):
@@ -136,6 +161,14 @@ def _parse_toml_minimal(text: str) -> dict[str, Any]:
             k, v = line.split("=", 1)
             key = k.strip().strip('"').strip("'")
             val = v.strip()
+            if val.startswith("[") and not val.endswith("]"):
+                parts = [val]
+                while idx < len(lines) and not parts[-1].endswith("]"):
+                    nxt_line = _strip_toml_comment(lines[idx]).strip()
+                    idx += 1
+                    if nxt_line:
+                        parts.append(nxt_line)
+                val = " ".join(parts)
             if (val.startswith('"') and val.endswith('"')) or (
                 val.startswith("'") and val.endswith("'")
             ):
@@ -186,8 +219,8 @@ def _parse_package_json(path: Path, frameworks: set[str], workspaces: set[str], 
     scripts = data.get("scripts")
     if isinstance(scripts, dict):
         for name in ("dev", "start", "build", "test", "lint", "typecheck", "format"):
-            if name in scripts and f"npm:{name}" not in commands:
-                commands[f"npm run {name}"] = str(scripts[name])
+            if name in scripts:
+                commands.setdefault(f"npm run {name}", str(scripts[name]))
 
 
 def _parse_requirements_txt(path: Path, frameworks: set[str]) -> None:
@@ -293,7 +326,7 @@ def _parse_pom_xml(path: Path, frameworks: set[str], commands: dict[str, str]) -
         if "spring-boot" in text:
             frameworks.add("Spring Boot")
         commands.setdefault("mvn test", "Run Maven tests")
-    except ET.ParseError:
+    except (ET.ParseError, OSError):
         return
 
 

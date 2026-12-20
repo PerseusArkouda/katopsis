@@ -5,10 +5,12 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any
 
 MAX_RECENT_PATHS = 5
+_STATE_LOCK = threading.RLock()
 
 
 def get_data_dir() -> Path:
@@ -75,42 +77,51 @@ def load_state(state_path: Path | None = None) -> dict[str, Any]:
 
 
 def save_state(patch: dict[str, Any], state_path: Path | None = None) -> dict[str, Any]:
-    """Merge patch into state.json using an atomic write."""
+    """Merge patch into state.json using an atomic write protected by a lock."""
     path = state_path if state_path is not None else get_state_path()
-    current = load_state(path)
-    merged = dict(current)
-    for key in ("lang", "last_project", "recent_paths"):
-        if key in patch:
-            merged[key] = patch[key]
-    normalized = _normalize_state(merged)
+    with _STATE_LOCK:
+        current = load_state(path)
+        merged = dict(current)
+        for key in ("lang", "last_project", "recent_paths"):
+            if key in patch:
+                merged[key] = patch[key]
+        normalized = _normalize_state(merged)
 
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp_name = tempfile.mkstemp(prefix="state_", suffix=".tmp", dir=str(path.parent))
         try:
-            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-                json.dump(normalized, fh, ensure_ascii=False, indent=2)
-                fh.write("\n")
-            os.replace(tmp_name, path)
-        except OSError:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(prefix="state_", suffix=".tmp", dir=str(path.parent))
+            fh = None
             try:
-                os.unlink(tmp_name)
+                fh = os.fdopen(fd, "w", encoding="utf-8", newline="\n")
+                with fh:
+                    json.dump(normalized, fh, ensure_ascii=False, indent=2)
+                    fh.write("\n")
+                os.replace(tmp_name, path)
             except OSError:
-                pass
-    except OSError:
-        pass
-    return normalized
+                if fh is None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
+        except OSError:
+            pass
+        return normalized
 
 
 def record_scanned_project(project_path: Path, state_path: Path | None = None) -> dict[str, Any]:
     """Persist the last scanned project and move it to the top of recent_paths."""
     resolved = str(project_path.resolve())
-    current = load_state(state_path)
-    recents = [resolved, *[p for p in current["recent_paths"] if p != resolved]][:MAX_RECENT_PATHS]
-    return save_state(
-        {"last_project": resolved, "recent_paths": recents},
-        state_path=state_path,
-    )
+    with _STATE_LOCK:
+        current = load_state(state_path)
+        recents = [resolved, *[p for p in current["recent_paths"] if p != resolved]][:MAX_RECENT_PATHS]
+        return save_state(
+            {"last_project": resolved, "recent_paths": recents},
+            state_path=state_path,
+        )
 
 
 def cleanup_legacy_app_profiles(

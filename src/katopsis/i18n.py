@@ -107,7 +107,18 @@ def load_locales(
             parsed = _read_locale_file(json_file)
             if parsed:
                 code, data = parsed
-                raw_locales[code] = data
+                existing = raw_locales.get(code)
+                if existing is None:
+                    raw_locales[code] = data
+                else:
+                    merged_entry = dict(existing)
+                    for k, v in data.items():
+                        if k != "_meta" and isinstance(v, str):
+                            merged_entry[k] = v
+                    merged_meta = dict(existing.get("_meta", {}))
+                    merged_meta.update(data.get("_meta", {}))
+                    merged_entry["_meta"] = merged_meta
+                    raw_locales[code] = merged_entry
 
     base_en = raw_locales.get("en", {})
     merged: dict[str, dict[str, Any]] = {}

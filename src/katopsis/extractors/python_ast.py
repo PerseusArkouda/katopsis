@@ -234,6 +234,22 @@ class PythonAstExtractor(BaseExtractor):
                                 exported=_is_exported(target.id),
                             )
                         )
+            elif (
+                isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Name)
+                and node.target.id.isupper()
+                and len(node.target.id) > 1
+                and node.value is not None
+            ):
+                symbols.append(
+                    SymbolInfo(
+                        name=node.target.id,
+                        kind="const",
+                        signature=node.target.id,
+                        line=node.lineno,
+                        exported=_is_exported(node.target.id),
+                    )
+                )
 
         # Decorator routes can live anywhere: app factories (create_app), registration
         # helpers, class bodies, or if/try blocks. Symbols stay module-level only.
@@ -241,16 +257,40 @@ class PythonAstExtractor(BaseExtractor):
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 routes.extend(_extract_routes_from_decorators(stmt, rel_path))
 
-        # Also catch Django urlpatterns path("...", view)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                func_name = ""
-                if isinstance(node.func, ast.Name):
-                    func_name = node.func.id
-                elif isinstance(node.func, ast.Attribute):
-                    func_name = node.func.attr
+        # Also catch Django urlpatterns path("...", view) without false-positive method calls
+        has_django_urls_import = any(
+            imp.startswith(("django.urls", "django.conf.urls")) for imp in imports
+        )
+        urlpatterns_nodes: list[ast.AST] = []
+        for stmt in tree.body:
+            if isinstance(stmt, ast.Assign):
+                if any(isinstance(t, ast.Name) and t.id == "urlpatterns" for t in stmt.targets):
+                    urlpatterns_nodes.append(stmt.value)
+            elif (
+                isinstance(stmt, ast.AugAssign)
+                and isinstance(stmt.target, ast.Name)
+                and stmt.target.id == "urlpatterns"
+            ):
+                urlpatterns_nodes.append(stmt.value)
+
+        django_roots: list[ast.AST] = (
+            [tree] if has_django_urls_import else urlpatterns_nodes
+        )
+        for root_node in django_roots:
+            for node in ast.walk(root_node):
+                if not isinstance(node, ast.Call):
+                    continue
+                is_django_call = (
+                    isinstance(node.func, ast.Name) and node.func.id in {"path", "re_path"}
+                ) or (
+                    has_django_urls_import
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in {"path", "re_path"}
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "urls"
+                )
                 if (
-                    func_name in {"path", "re_path"}
+                    is_django_call
                     and len(node.args) >= 2
                     and isinstance(node.args[0], ast.Constant)
                     and isinstance(node.args[0].value, str)

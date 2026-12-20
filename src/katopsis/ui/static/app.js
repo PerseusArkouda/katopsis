@@ -16,6 +16,7 @@ const state = {
   markdown: "",
   jsonText: "",
   data: null,
+  scannedPath: "",
   scanSeq: 0,
   scanController: null,
   locales: {},
@@ -369,6 +370,7 @@ async function runScan() {
     state.markdown = payload.markdown;
     state.jsonText = payload.json_text;
     state.data = payload.data;
+    state.scannedPath = state.data.root_path || path;
 
     if (Array.isArray(payload.recent_paths)) {
       setRecentPaths(payload.recent_paths, false);
@@ -462,9 +464,18 @@ async function initLocales() {
 }
 
 async function init() {
-  const infoRes = await fetch("/api/info", { headers: apiHeaders() });
-  const info = await infoRes.json();
-    $("version-badge").textContent = `v${info.version}`;
+  let info;
+  try {
+    const infoRes = await fetch("/api/info", { headers: apiHeaders() });
+    if (!infoRes.ok) {
+      throw new Error(`Server returned HTTP ${infoRes.status}`);
+    }
+    info = await infoRes.json();
+  } catch (err) {
+    setStatus(err.message || "Failed to initialize UI", "err");
+    return;
+  }
+  $("version-badge").textContent = `v${info.version}`;
   state.appWindow = Boolean(info.app_window);
   state.savedLang = info.lang || "";
   state.recentPaths = Array.isArray(info.recent_paths) ? info.recent_paths : [];
@@ -487,10 +498,10 @@ async function init() {
     });
   }
 
-  $("lang-select").addEventListener("change", (e) => {
+  $("lang-select").addEventListener("change", async (e) => {
     state.lang = e.target.value;
     state.savedLang = state.lang;
-    persistState({ lang: state.lang });
+    await persistState({ lang: state.lang });
     applyTranslations();
     if (state.data) runScan();
   });
@@ -532,15 +543,20 @@ async function init() {
   });
 
   $("browse-btn").addEventListener("click", async () => {
-    const res = await fetch("/api/pick-folder", {
-      method: "POST",
-      headers: apiHeaders(true),
-      body: JSON.stringify({ current_path: $("path-input").value }),
-    });
-    const data = await res.json();
-    if (data.path) {
-      $("path-input").value = data.path;
-      runScan();
+    try {
+      const res = await fetch("/api/pick-folder", {
+        method: "POST",
+        headers: apiHeaders(true),
+        body: JSON.stringify({ current_path: $("path-input").value }),
+      });
+      if (!res.ok) throw new Error(t("status_scan_failed"));
+      const data = await res.json();
+      if (data.path) {
+        $("path-input").value = data.path;
+        runScan();
+      }
+    } catch (err) {
+      setStatus(err.message || t("status_scan_failed"), "err");
     }
   });
 
@@ -558,9 +574,17 @@ async function init() {
         throw new Error(data.error || t("status_update_failed"));
       }
       if (data.update_available) {
-        link.href = data.release_url;
-        link.textContent = `v${data.latest_version}`;
-        link.hidden = false;
+        const safeUrl =
+          typeof data.release_url === "string" && data.release_url.startsWith("https://")
+            ? data.release_url
+            : "";
+        if (safeUrl) {
+          link.href = safeUrl;
+          link.textContent = `v${data.latest_version}`;
+          link.hidden = false;
+        } else {
+          link.hidden = true;
+        }
         setStatus(
           t("status_update_available", {
             current: data.current_version,
@@ -580,31 +604,44 @@ async function init() {
   });
 
   $("prompt-btn").addEventListener("click", async () => {
-    const promptText = t("ai_prompt_prefix") + "\n\n" + state.markdown;
-    await navigator.clipboard.writeText(promptText);
-    setStatus(t("status_copied_prompt"), "ok");
+    try {
+      const promptText = t("ai_prompt_prefix") + "\n\n" + state.markdown;
+      await navigator.clipboard.writeText(promptText);
+      setStatus(t("status_copied_prompt"), "ok");
+    } catch (err) {
+      setStatus(err.message || "Clipboard write failed", "err");
+    }
   });
 
   $("copy-btn").addEventListener("click", async () => {
-    await navigator.clipboard.writeText(state.markdown);
-    setStatus(t("status_copied_md"), "ok");
+    try {
+      await navigator.clipboard.writeText(state.markdown);
+      setStatus(t("status_copied_md"), "ok");
+    } catch (err) {
+      setStatus(err.message || "Clipboard write failed", "err");
+    }
   });
 
   $("save-btn").addEventListener("click", async () => {
-    const res = await fetch("/api/save", {
-      method: "POST",
-      headers: apiHeaders(true),
-      body: JSON.stringify({
-        path: $("path-input").value,
-        filename: "AI_CODEBASE_MAP.md",
-        content: state.markdown,
-      }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      setStatus(t("status_saved", { path: data.saved_to }), "ok");
-    } else {
-      setStatus(data.error || t("status_save_failed"), "err");
+    try {
+      const targetPath = state.scannedPath || $("path-input").value;
+      const res = await fetch("/api/save", {
+        method: "POST",
+        headers: apiHeaders(true),
+        body: JSON.stringify({
+          path: targetPath,
+          filename: "AI_CODEBASE_MAP.md",
+          content: state.markdown,
+        }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setStatus(t("status_saved", { path: data.saved_to }), "ok");
+      } else {
+        setStatus(data.error || t("status_save_failed"), "err");
+      }
+    } catch (err) {
+      setStatus(err.message || t("status_save_failed"), "err");
     }
   });
 

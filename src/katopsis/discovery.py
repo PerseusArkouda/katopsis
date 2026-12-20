@@ -18,6 +18,7 @@ IGNORED_DIRS: frozenset[str] = frozenset(
         "env",
         "__pycache__",
         ".pytest_cache",
+        ".pytest_tmp",
         ".mypy_cache",
         ".ruff_cache",
         "dist",
@@ -190,6 +191,18 @@ def _detect_language(rel_path: str) -> str:
     return EXT_TO_LANGUAGE.get(ext, "Other")
 
 
+_ALLOWED_ENV_TEMPLATES: frozenset[str] = frozenset(
+    {".env.example", ".env.sample", ".env.template"}
+)
+
+
+def _is_secret_env_file(name: str) -> bool:
+    lower = name.lower()
+    if lower == ".env":
+        return True
+    return lower.startswith(".env.") and lower not in _ALLOWED_ENV_TEMPLATES
+
+
 def _is_minified(name: str) -> bool:
     return name.lower().endswith((".min.js", ".min.css", ".bundle.js", ".map"))
 
@@ -344,6 +357,8 @@ def discover_files_detailed(
         if any(p in IGNORED_DIRS for p in parts[:-1]):
             continue
         name = parts[-1]
+        if _is_secret_env_file(name):
+            continue
         if name in IGNORED_FILES or _is_minified(name):
             if name != "AI_CODEBASE_MAP.md":
                 omitted.append(rel_path)

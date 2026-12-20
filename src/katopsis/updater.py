@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
@@ -13,6 +14,25 @@ from katopsis import __version__
 
 DEFAULT_REPO = "PerseusArkouda/katopsis"
 _VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)")
+_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+def _validate_repo(repo: str) -> str:
+    """Validate that repo strictly matches 'owner/name' without path traversal."""
+    cleaned = repo.strip()
+    if not _REPO_RE.fullmatch(cleaned):
+        raise ValueError(f"Invalid GitHub repository format: {repo!r}. Expected 'owner/name'.")
+    owner, name = cleaned.split("/", 1)
+    if owner in {".", ".."} or name in {".", ".."}:
+        raise ValueError(f"Invalid GitHub repository format: {repo!r}. Expected 'owner/name'.")
+    return cleaned
+
+
+def _safe_https_url(url: str, fallback: str) -> str:
+    parsed = urllib.parse.urlparse(url.strip())
+    if parsed.scheme == "https" and bool(parsed.netloc):
+        return url.strip()
+    return fallback
 
 
 @dataclass(frozen=True)
@@ -42,9 +62,8 @@ def parse_version(version_str: str) -> tuple[int, int, int]:
 
 
 def _fetch_latest_release(repo: str, timeout: float = 5.0) -> dict[str, Any]:
-    url = f"https://api.github.com/repos/{repo}/releases/latest"
-    if not url.startswith("https://api.github.com/repos/"):
-        raise ValueError("Invalid update endpoint URL.")
+    validated = _validate_repo(repo)
+    url = f"https://api.github.com/repos/{validated}/releases/latest"
     req = urllib.request.Request(
         url,
         headers={
@@ -65,10 +84,12 @@ def check_for_update(
     timeout: float = 5.0,
 ) -> UpdateInfo:
     """Opt-in check against GitHub Releases API. Never called during scans."""
-    data = _fetch_latest_release(repo=repo, timeout=timeout)
+    validated = _validate_repo(repo)
+    data = _fetch_latest_release(repo=validated, timeout=timeout)
     tag = str(data.get("tag_name") or "").strip()
     latest = tag.lstrip("v") or current_version
-    release_url = str(data.get("html_url") or f"https://github.com/{repo}/releases/latest")
+    fallback_url = f"https://github.com/{validated}/releases/latest"
+    release_url = _safe_https_url(str(data.get("html_url") or ""), fallback_url)
     update_available = parse_version(latest) > parse_version(current_version)
     return UpdateInfo(
         current_version=current_version,
@@ -81,10 +102,11 @@ def check_for_update(
 
 def apply_pip_update(repo: str = DEFAULT_REPO) -> int:
     """Run shell-free pip upgrade from the GitHub repository."""
+    validated = _validate_repo(repo)
     if getattr(sys, "frozen", False):
         raise RuntimeError(
             "Self-update via pip is not supported for standalone executables. "
-            f"Download the latest release from https://github.com/{repo}/releases/latest"
+            f"Download the latest release from https://github.com/{validated}/releases/latest"
         )
     cmd = [
         sys.executable,
@@ -92,7 +114,7 @@ def apply_pip_update(repo: str = DEFAULT_REPO) -> int:
         "pip",
         "install",
         "--upgrade",
-        f"git+https://github.com/{repo}.git",
+        f"git+https://github.com/{validated}.git",
     ]
     result = subprocess.run(cmd, check=False)
     return int(result.returncode)

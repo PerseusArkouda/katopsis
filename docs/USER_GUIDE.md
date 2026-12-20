@@ -62,7 +62,7 @@ When you select a non-English language — or run `katopsis scan . --lang el` fr
 ### Adding Your Own Language (Drop-In Translations)
 1. Open the **Guide & Help** tab and click **Download `en.json` Template**.
 2. Ask your AI assistant to translate the text values (keep the JSON keys unchanged and update `_meta.code`, `_meta.name`, and `_meta.ai_language_name`).
-3. Drop the file (e.g., `de.json`, `es.json`, `fr.json`) into the locales folder shown in **Guide & Help** (`~/.katopsis/locales/`, or `locales/` next to `katopsis.exe`).
+3. Drop the file (e.g., `de.json`, `es.json`, `fr.json`) into the locales folder shown in **Guide & Help** (`katopsis_data/locales/`, or `locales/` next to `katopsis.exe`).
 4. Refresh Katopsis — your language appears automatically in the selector, with English fallback for any missing keys.
 
 ---

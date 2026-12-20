@@ -4,7 +4,7 @@ Thank you for your interest in contributing to **Katopsis**!
 
 ## Core Principles
 
-1. **Zero Required Dependencies:** Everything under `src/katopsis/` must use Python 3.10+ standard library only. Optional enhancements (like `pywebview` or `tree-sitter`) belong under `[project.optional-dependencies]`.
+1. **Zero Required Dependencies:** Everything under `src/katopsis/` must use Python 3.10+ standard library only. Optional enhancements (like `pywebview`) belong under `[project.optional-dependencies]`.
 2. **100% Determinism:** Identical inputs must always produce byte-identical `AI_CODEBASE_MAP.md` and JSON outputs (stable sorting, POSIX relative paths, no timestamps).
 3. **UI Consumes Engine:** `src/katopsis/ui/` calls `scan_codebase` and `render_*` directly — never duplicate parsing or analysis logic in UI code.
 
@@ -38,7 +38,8 @@ python scripts/audit_scan.py /path/to/any-repo
 
 ```text
 src/katopsis/
-├── discovery.py       # Git-aware file discovery, nested .gitignore, binary/noise filtering
+├── models.py          # Core dataclasses (SymbolInfo, RouteInfo, FileRecord, CodebaseMap, etc.)
+├── discovery.py       # Git-aware file discovery, nested .gitignore, binary/.env/noise filtering
 ├── git_info.py        # Branch, HEAD, dirty state, recent commits, churn hotspots
 ├── stack.py           # Manifests, frameworks, workspaces, verified commands, instruction files
 ├── extractors/        # Pluggable language extractors (BaseExtractor + registry)
@@ -49,8 +50,11 @@ src/katopsis/
 ├── graph.py           # Internal import resolution (relative, TS aliases, PHP PSR-4, Dart packages) & centrality
 ├── budget.py          # Adaptive compression tiers & token budgeting
 ├── renderer.py        # Deterministic Markdown & JSON rendering
+├── storage.py         # Centralized OS state storage (katopsis_data/state.json)
+├── i18n.py            # Built-in & drop-in JSON locale loader and AI language resolver
+├── updater.py         # Opt-in GitHub Releases update checker
 ├── engine.py          # 5-stage pipeline orchestrator
-├── cli.py             # CLI commands: scan, check, ui
+├── cli.py             # CLI commands: scan, check, ui, update, help
 └── ui/                # Offline cross-platform local web / pywebview UI
 ```
 

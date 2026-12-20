@@ -328,7 +328,12 @@ def _make_handler(
             self.send_header("X-Content-Type-Options", "nosniff")
             if inject_token:
                 self.send_header("X-Frame-Options", "DENY")
-                self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+                self.send_header(
+                    "Content-Security-Policy",
+                    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                    "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+                    "base-uri 'none'; frame-ancestors 'none'",
+                )
             self.end_headers()
             self.wfile.write(data)
 
@@ -441,13 +446,14 @@ def _make_handler(
                         status=HTTPStatus.BAD_REQUEST,
                     )
                     return
-                budget = int(body.get("budget") or 10_000)
-                include_git = bool(body.get("include_git", True))
-                ignores_raw = str(body.get("ignores") or "")
-                extra_ignores = {p.strip() for p in ignores_raw.split(",") if p.strip()}
-                lang = str(body.get("lang") or "").strip()
-
                 try:
+                    raw_budget = body.get("budget")
+                    budget = 10_000 if raw_budget in (None, "") else int(raw_budget)
+                    include_git = bool(body.get("include_git", True))
+                    ignores_raw = str(body.get("ignores") or "")
+                    extra_ignores = {p.strip() for p in ignores_raw.split(",") if p.strip()}
+                    lang = str(body.get("lang") or "").strip()
+
                     target_dir = Path(raw_path).expanduser().resolve()
                     cmap = scan_codebase(
                         ScanConfig(
@@ -527,6 +533,33 @@ def _make_handler(
     return KatopsisHandler
 
 
+class _ExclusiveHTTPServer(ThreadingHTTPServer):
+    # On Windows, SO_REUSEADDR lets a second server bind to the same port silently.
+    allow_reuse_address = sys.platform != "win32"
+
+
+def _bind_server(
+    host: str,
+    port: int,
+    handler_cls: type[BaseHTTPRequestHandler],
+) -> ThreadingHTTPServer:
+    """Bind to (host, port), falling back to nearby ports or an ephemeral port if occupied."""
+    try:
+        return _ExclusiveHTTPServer((host, port), handler_cls)
+    except OSError:
+        if port == 0:
+            raise
+    for offset in range(1, 16):
+        candidate = port + offset
+        if candidate > 65535:
+            break
+        try:
+            return _ExclusiveHTTPServer((host, candidate), handler_cls)
+        except OSError:
+            continue
+    return _ExclusiveHTTPServer((host, 0), handler_cls)
+
+
 def run_ui(
     initial_path: Path | None = None,
     host: str = "127.0.0.1",
@@ -539,9 +572,10 @@ def run_ui(
     threading.Thread(target=cleanup_legacy_app_profiles, daemon=True).start()
     use_app_window = open_browser and not desktop and app_window and _find_chromium_binary() is not None
     handler_cls = _make_handler(initial_path.resolve() if initial_path is not None else None, auto_shutdown=use_app_window)
-    server = ThreadingHTTPServer((host, port), handler_cls)
+    server = _bind_server(host, port, handler_cls)
     actual_port = server.server_address[1]
-    url = f"http://{host}:{actual_port}"
+    connect_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
+    url = f"http://{connect_host}:{actual_port}"
 
     if desktop:
         try:

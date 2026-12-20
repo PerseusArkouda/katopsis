@@ -26,7 +26,6 @@ dependencies = []
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.6"]
 desktop = ["pywebview>=5.0"]
-treesitter = ["tree-sitter-language-pack>=0.1"]
 build = ["pyinstaller>=6.0", "build>=1.2"]
 
 [project.scripts]

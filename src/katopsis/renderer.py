@@ -72,7 +72,7 @@ def _subtree_stats(node: dict[str, Any]) -> tuple[int, str, bool]:
                 _walk(val)
 
     _walk(node)
-    dom = langs.most_common(1)[0][0] if langs else ""
+    dom = min(langs.items(), key=lambda kv: (-kv[1], kv[0]))[0] if langs else ""
     return count, dom, all_tests
 
 
@@ -356,10 +356,13 @@ def render_markdown(cmap: CodebaseMap) -> str:
         output = _render_with_plan(cmap, plan)
 
     if len(output) > plan.max_chars:
-        cutoff = max(200, plan.max_chars - 90)
+        cutoff = max(200, plan.max_chars - 100)
+        truncated = output[:cutoff].rstrip()
+        closing_fence = "\n```" if truncated.count("```") % 2 == 1 else ""
         output = (
-            output[:cutoff].rstrip()
-            + f"\n\n<!-- Truncated to enforce {plan.budget_tokens:,}-token budget (~{estimate_tokens(output[:cutoff]):,} tokens) -->\n"
+            truncated
+            + closing_fence
+            + f"\n\n<!-- Truncated to enforce {plan.budget_tokens:,}-token budget (~{estimate_tokens(truncated):,} tokens) -->\n"
         )
 
     return output

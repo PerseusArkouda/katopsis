@@ -12,7 +12,8 @@ from katopsis.models import RouteInfo, SymbolInfo
 
 # --- TypeScript / JavaScript ---
 _JS_IMPORT_RE = re.compile(
-    r"""(?:import\s+(?:[\s\S]*?\s+from\s+)?|export\s+[\s\S]*?\s+from\s+|require\s*\(\s*)["']([^"']+)["']"""
+    r"""(?:^[ \t]*import\s+(?:type\s+)?(?:[^;]{0,400}?\s+from\s+)?|^[ \t]*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[A-Za-z_$][\w$]*)?|\{[^}]{0,600}\})\s+from\s+|\brequire\s*\(\s*)["']([^"']+)["']""",
+    re.MULTILINE,
 )
 _JS_EXPORT_FN_RE = re.compile(
     r"^[ \t]*export\s+(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*(\([^)]*\))",
@@ -56,7 +57,7 @@ _GO_ROUTE_RE = re.compile(
 _RS_USE_RE = re.compile(r"^[ \t]*(?:pub\s+)?use\s+([A-Za-z0-9_:]+)", re.MULTILINE)
 _RS_MOD_RE = re.compile(r"^[ \t]*(?:pub\s+)?mod\s+([A-Za-z_]\w*)\s*;", re.MULTILINE)
 _RS_FN_RE = re.compile(
-    r"^[ \t]*pub(?:\([^)]*\))?\s+(?:async\s+)?fn\s+([A-Za-z_]\w*)\s*(\([^)]*\))",
+    r"^[ \t]*pub(?:\([^)]*\))?\s+(?:async\s+)?fn\s+([A-Za-z_]\w*)(?:<[^>{};]*>)?\s*(\([^)]*\))",
     re.MULTILINE,
 )
 _RS_TYPE_RE = re.compile(
@@ -179,8 +180,11 @@ class LexicalExtractor(BaseExtractor):
 
     def _extract_js_ts(self, content: str, rel_path: str) -> ExtractionResult:
         masked = mask_comments_and_strings(content, c_style=True, backtick_strings=True)
+        no_comments = mask_comments_and_strings(
+            content, c_style=True, backtick_strings=True, mask_strings=False
+        )
         symbols: list[SymbolInfo] = []
-        imports = sorted({m.group(1) for m in _JS_IMPORT_RE.finditer(content)})
+        imports = sorted({m.group(1) for m in _JS_IMPORT_RE.finditer(no_comments)})
         routes: list[RouteInfo] = []
 
         for m in _JS_EXPORT_CLASS_RE.finditer(masked):
@@ -197,8 +201,8 @@ class LexicalExtractor(BaseExtractor):
             name = m.group(1)
             symbols.append(SymbolInfo(name, "function", f"export const {name} = (...) => ...", line_number_at(masked, m.start())))
 
-        for m in _JS_ROUTE_RE.finditer(content):
-            routes.append(RouteInfo(m.group(1).upper(), m.group(2), rel_path, line_number_at(content, m.start())))
+        for m in _JS_ROUTE_RE.finditer(no_comments):
+            routes.append(RouteInfo(m.group(1).upper(), m.group(2), rel_path, line_number_at(no_comments, m.start())))
 
         next_match = _NEXTJS_ROUTE_FILE_RE.match(rel_path)
         if next_match:
@@ -219,9 +223,12 @@ class LexicalExtractor(BaseExtractor):
 
     def _extract_go(self, content: str, rel_path: str) -> ExtractionResult:
         masked = mask_comments_and_strings(content, c_style=True, backtick_strings=True)
+        no_comments = mask_comments_and_strings(
+            content, c_style=True, backtick_strings=True, mask_strings=False
+        )
         symbols: list[SymbolInfo] = []
-        imports: set[str] = {m.group(1) for m in _GO_IMPORT_SINGLE_RE.finditer(content)}
-        for blk in _GO_IMPORT_BLOCK_RE.finditer(content):
+        imports: set[str] = {m.group(1) for m in _GO_IMPORT_SINGLE_RE.finditer(no_comments)}
+        for blk in _GO_IMPORT_BLOCK_RE.finditer(no_comments):
             for imp in re.findall(r'"([^"]+)"', blk.group(1)):
                 imports.add(imp)
 
@@ -238,14 +245,23 @@ class LexicalExtractor(BaseExtractor):
             )
 
         routes = [
-            RouteInfo(m.group(1).upper(), m.group(2), rel_path, line_number_at(content, m.start()))
-            for m in _GO_ROUTE_RE.finditer(content)
+            RouteInfo(m.group(1).upper(), m.group(2), rel_path, line_number_at(no_comments, m.start()))
+            for m in _GO_ROUTE_RE.finditer(no_comments)
         ]
         symbols.sort(key=lambda s: (s.line, s.name))
         return ExtractionResult(symbols=symbols, imports=sorted(imports), routes=routes)
 
     def _extract_rust(self, content: str, rel_path: str) -> ExtractionResult:
-        masked = mask_comments_and_strings(content, c_style=True, backtick_strings=False)
+        masked = mask_comments_and_strings(
+            content, c_style=True, backtick_strings=False, single_quote_strings=False
+        )
+        no_comments = mask_comments_and_strings(
+            content,
+            c_style=True,
+            backtick_strings=False,
+            mask_strings=False,
+            single_quote_strings=False,
+        )
         symbols: list[SymbolInfo] = []
         imports = sorted(
             {m.group(1) for m in _RS_USE_RE.finditer(masked)}
@@ -260,47 +276,56 @@ class LexicalExtractor(BaseExtractor):
             symbols.append(SymbolInfo(name, "function", f"pub fn {name}{params}", line_number_at(masked, m.start())))
 
         routes: list[RouteInfo] = []
-        for m in _RS_ROUTE_RE.finditer(content):
+        for m in _RS_ROUTE_RE.finditer(no_comments):
             if m.group(1) and m.group(2):
-                routes.append(RouteInfo(m.group(1).upper(), m.group(2), rel_path, line_number_at(content, m.start())))
+                routes.append(RouteInfo(m.group(1).upper(), m.group(2), rel_path, line_number_at(no_comments, m.start())))
             elif m.group(3):
-                routes.append(RouteInfo("ANY", m.group(3), rel_path, line_number_at(content, m.start())))
+                routes.append(RouteInfo("ANY", m.group(3), rel_path, line_number_at(no_comments, m.start())))
 
         symbols.sort(key=lambda s: (s.line, s.name))
         return ExtractionResult(symbols=symbols, imports=imports, routes=routes)
 
     def _extract_jvm(self, content: str, rel_path: str) -> ExtractionResult:
         masked = mask_comments_and_strings(content, c_style=True, backtick_strings=False)
+        no_comments = mask_comments_and_strings(
+            content, c_style=True, backtick_strings=False, mask_strings=False
+        )
         imports = sorted({m.group(1) for m in _JVM_IMPORT_RE.finditer(masked)})
         symbols = [
             SymbolInfo(m.group(2), m.group(1), f"{m.group(1)} {m.group(2)}", line_number_at(masked, m.start()))
             for m in _JVM_TYPE_RE.finditer(masked)
         ]
         routes = [
-            RouteInfo(m.group(1).upper(), m.group(2), rel_path, line_number_at(content, m.start()))
-            for m in _JVM_ROUTE_RE.finditer(content)
+            RouteInfo(m.group(1).upper(), m.group(2), rel_path, line_number_at(no_comments, m.start()))
+            for m in _JVM_ROUTE_RE.finditer(no_comments)
         ]
         symbols.sort(key=lambda s: (s.line, s.name))
         return ExtractionResult(symbols=symbols, imports=imports, routes=routes)
 
     def _extract_csharp(self, content: str, rel_path: str) -> ExtractionResult:
         masked = mask_comments_and_strings(content, c_style=True, backtick_strings=False)
+        no_comments = mask_comments_and_strings(
+            content, c_style=True, backtick_strings=False, mask_strings=False
+        )
         imports = sorted({m.group(1) for m in _CS_USING_RE.finditer(masked)})
         symbols = [
             SymbolInfo(m.group(2), m.group(1), f"public {m.group(1)} {m.group(2)}", line_number_at(masked, m.start()))
             for m in _CS_TYPE_RE.finditer(masked)
         ]
         routes: list[RouteInfo] = []
-        for m in _CS_ROUTE_RE.finditer(content):
+        for m in _CS_ROUTE_RE.finditer(no_comments):
             method = (m.group(1) or m.group(3) or "ANY").upper()
             path = m.group(2) or m.group(4) or ""
             if path:
-                routes.append(RouteInfo(method, path, rel_path, line_number_at(content, m.start())))
+                routes.append(RouteInfo(method, path, rel_path, line_number_at(no_comments, m.start())))
         symbols.sort(key=lambda s: (s.line, s.name))
         return ExtractionResult(symbols=symbols, imports=imports, routes=routes)
 
     def _extract_php(self, content: str, rel_path: str) -> ExtractionResult:
         masked = mask_comments_and_strings(content, c_style=True, hash_style=True, backtick_strings=False)
+        no_comments = mask_comments_and_strings(
+            content, c_style=True, hash_style=True, backtick_strings=False, mask_strings=False
+        )
         imports = sorted({m.group(1).replace("\\", "/") for m in _PHP_USE_RE.finditer(masked)})
         symbols: list[SymbolInfo] = []
         for m in _PHP_TYPE_RE.finditer(masked):
@@ -311,15 +336,18 @@ class LexicalExtractor(BaseExtractor):
                 params = " ".join(m.group(2).split())[:70]
                 symbols.append(SymbolInfo(name, "function", f"function {name}{params}", line_number_at(masked, m.start())))
         routes = [
-            RouteInfo(m.group(1).upper(), m.group(2), rel_path, line_number_at(content, m.start()))
-            for m in _PHP_ROUTE_RE.finditer(content)
+            RouteInfo(m.group(1).upper(), m.group(2), rel_path, line_number_at(no_comments, m.start()))
+            for m in _PHP_ROUTE_RE.finditer(no_comments)
         ]
         symbols.sort(key=lambda s: (s.line, s.name))
         return ExtractionResult(symbols=symbols, imports=imports, routes=routes)
 
     def _extract_c_cpp(self, content: str) -> ExtractionResult:
         masked = mask_comments_and_strings(content, c_style=True, backtick_strings=False)
-        imports = sorted({m.group(1) for m in _C_INCLUDE_RE.finditer(content)})
+        no_comments = mask_comments_and_strings(
+            content, c_style=True, backtick_strings=False, mask_strings=False
+        )
+        imports = sorted({m.group(1) for m in _C_INCLUDE_RE.finditer(no_comments)})
         symbols: list[SymbolInfo] = []
         keywords = {"if", "for", "while", "switch", "catch", "return", "sizeof"}
         for m in _CPP_TYPE_RE.finditer(masked):
@@ -334,7 +362,10 @@ class LexicalExtractor(BaseExtractor):
 
     def _extract_dart(self, content: str) -> ExtractionResult:
         masked = mask_comments_and_strings(content, c_style=True, backtick_strings=False)
-        imports = sorted({m.group(1) for m in _DART_IMPORT_RE.finditer(content)})
+        no_comments = mask_comments_and_strings(
+            content, c_style=True, backtick_strings=False, mask_strings=False
+        )
+        imports = sorted({m.group(1) for m in _DART_IMPORT_RE.finditer(no_comments)})
         symbols: list[SymbolInfo] = []
         seen: set[tuple[str, int]] = set()
         keywords = {
@@ -372,7 +403,10 @@ class LexicalExtractor(BaseExtractor):
 
     def _extract_ruby(self, content: str) -> ExtractionResult:
         masked = mask_comments_and_strings(content, c_style=False, hash_style=True, backtick_strings=False)
-        imports = sorted({m.group(1) for m in _RB_REQ_RE.finditer(content)})
+        no_comments = mask_comments_and_strings(
+            content, c_style=False, hash_style=True, backtick_strings=False, mask_strings=False
+        )
+        imports = sorted({m.group(1) for m in _RB_REQ_RE.finditer(no_comments)})
         symbols: list[SymbolInfo] = []
         for m in _RB_TYPE_RE.finditer(masked):
             symbols.append(SymbolInfo(m.group(2), m.group(1), f"{m.group(1)} {m.group(2)}", line_number_at(masked, m.start())))

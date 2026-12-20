@@ -354,13 +354,20 @@ def _resolve_import(
     # 1. JS/TS/C/Dart relative path imports: ./foo, ../bar
     if imp.startswith(("./", "../")):
         joined = posixpath.normpath(posixpath.join(source_dir, imp))
-        if joined in exact_set:
+        if joined in exact_set and joined != source_path:
             return joined
+        rel_exts = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".dart", ".h", ".hpp", ".c", ".cpp")
+        for ext in rel_exts:
+            cand = f"{joined}{ext}"
+            if cand in exact_set and cand != source_path:
+                return cand
+        for ext in (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"):
+            cand = f"{joined}/index{ext}"
+            if cand in exact_set and cand != source_path:
+                return cand
         stripped = _strip_ext(joined)
         candidates = index.get(stripped)
-        if candidates:
-            return candidates[0]
-        return None
+        return _first_other(candidates, source_path)
 
     # 2. Python relative imports: .models, ..utils.helpers, .models.Symbol
     if imp.startswith("."):

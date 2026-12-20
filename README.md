@@ -8,7 +8,7 @@
 
 Generates a compact, ground-truth `AI_CODEBASE_MAP.md` offline in under a second — via CLI or built-in standalone local UI.
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)]([https://www.python.org/downloads/](https://www.python.org/downloads/))
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#why-katopsis)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey.svg)](LICENSE)
 [![Latest Release](https://img.shields.io/github/v/release/PerseusArkouda/katopsis)](https://github.com/PerseusArkouda/katopsis/releases/latest)
@@ -141,7 +141,7 @@ Katopsis ships with **English (`en`)** and **Greek (`el`)** out of the box, and 
 
 1. Open the **Guide & Help** tab in the UI and click **Download `en.json` Template**.
 2. Ask your AI assistant to translate the values (keeping the JSON keys intact and updating `_meta.code`, `_meta.name`, and `_meta.ai_language_name`).
-3. Drop the file (e.g., `de.json`, `es.json`, `fr.json`) into `~/.katopsis/locales/` (or `locales/` next to `katopsis.exe` for portable use).
+3. Drop the file (e.g., `de.json`, `es.json`, `fr.json`) into `katopsis_data/locales/` (see the **Guide & Help** tab or OS paths in [Privacy & Offline Guarantee](#privacy--offline-guarantee) below), or `locales/` next to `katopsis.exe` for portable use.
 4. Refresh the UI — your language appears automatically in the top-right selector, with automatic English fallback for any missing keys.
 
 ---
@@ -159,27 +159,23 @@ Katopsis ships with **English (`en`)** and **Greek (`el`)** out of the box, and 
 
 ---
 
-## Privacy & Safety
+## Privacy & Offline Guarantee
 
-- **100% Offline Scanning:** `katopsis scan`, `katopsis check`, and UI startup make **zero network calls**.
-- **Strictly Opt-In Updates:** The only network call in the codebase is the explicit `katopsis update` command (or clicking **Check Updates** in the UI), which queries the GitHub Releases API over HTTPS.
-- **No Secret Reading:** Never reads secret values from `.env` files (only variable names from explicit templates like `.env.example`).
-- **Local UI Security:** Binds to `127.0.0.1` only, with per-session CSRF token protection on all API endpoints.
+- **100% Offline Scanning:** `katopsis scan`, `katopsis check`, and UI startup make **zero network calls** — zero telemetry, zero analytics, and zero background daemons. Your source code never leaves your machine.
+- **Strictly Opt-In Updates:** The only network request is the explicit `katopsis update` command (or clicking **Check Updates** in the UI), which queries the public GitHub Releases API over HTTPS.
+- **No Secret Reading:** Skips `.env` and `.env.*` files completely (only extracts variable names, never values, from explicit templates like `.env.example`).
+- **Local UI Security:** Binds to `127.0.0.1` by default, with per-session CSRF token protection, strict `Host`/`Origin` validation, and Content Security Policy headers.
+
+Local UI preferences (`state.json`) and drop-in translations (`locales/`) are stored cleanly inside a single OS data folder (`katopsis_data`):
+- **Windows:** `%LOCALAPPDATA%\katopsis_data`
+- **macOS:** `~/Library/Application Support/katopsis_data`
+- **Linux:** `~/.local/share/katopsis_data`
 
 ---
 
 ## Contributing
 
 Contributions are welcome — especially new language extractors, framework route detectors, UI improvements, and locale translations. Read **[CONTRIBUTING.md](CONTRIBUTING.md)** to get started.
-
-## Privacy & Offline Guarantee
-
-Katopsis runs **100% locally** with zero telemetry, zero analytics, and zero background daemons. Your source code never leaves your machine. The only optional network request is the manual **Check Updates** button (or `katopsis update`), which queries the public GitHub Releases API directly.
-
-Local UI preferences (`state.json`) and drop-in translations (`locales/`) are stored cleanly inside a single OS data folder (`katopsis_data`):
-- **Windows:** `%LOCALAPPDATA%\katopsis_data`
-- **macOS:** `~/Library/Application Support/katopsis_data`
-- **Linux:** `~/.local/share/katopsis_data`
 
 ---
 

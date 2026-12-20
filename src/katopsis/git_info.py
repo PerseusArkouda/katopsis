@@ -44,7 +44,13 @@ def collect_git_context(
     sha_out = _run_git(root, ["rev-parse", "--short", "HEAD"])
     head_sha = sha_out.strip() if sha_out else "(unborn)"
 
-    status_out = _run_git(root, ["status", "--short", "--untracked-files=normal"])
+    prefix_out = _run_git(root, ["rev-parse", "--show-prefix"])
+    prefix = (prefix_out or "").strip().replace("\\", "/")
+
+    status_args = ["status", "--short", "--untracked-files=normal"]
+    if prefix:
+        status_args.extend(["--", "."])
+    status_out = _run_git(root, status_args)
     uncommitted: list[str] = []
     if status_out:
         for line in status_out.splitlines():
@@ -65,13 +71,19 @@ def collect_git_context(
                 commits.append(GitCommit(sha=parts[0], date=parts[1], subject=parts[2]))
 
     churn_counter: Counter[str] = Counter()
-    churn_out = _run_git(
-        root,
-        ["log", f"-n{churn_commits}", "--name-only", "--pretty=format:"],
-    )
+    churn_args = ["log", f"-n{churn_commits}", "--name-only", "--pretty=format:"]
+    if prefix:
+        churn_args.extend(["--", "."])
+    churn_out = _run_git(root, churn_args)
     if churn_out:
         for line in churn_out.splitlines():
             rel = line.strip().replace("\\", "/")
+            if not rel:
+                continue
+            if prefix:
+                if not rel.startswith(prefix):
+                    continue
+                rel = rel[len(prefix) :]
             if rel and rel != "AI_CODEBASE_MAP.md":
                 churn_counter[rel] += 1
 
