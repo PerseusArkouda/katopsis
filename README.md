@@ -121,8 +121,9 @@ pip install -e .
 
 ```bash
 katopsis ui              # Launch in a clean standalone app window (auto-falls back to browser)
-katopsis ui --browser    # Launch in a regular browser tab
-katopsis ui --desktop    # Launch in a pywebview desktop window (requires .[desktop])
+katopsis ui --browser         # Launch in a regular browser tab
+katopsis ui --network-access  # Serve on your local network / Tailscale (binds 0.0.0.0, headless)
+katopsis ui --desktop         # Launch in a pywebview desktop window (requires .[desktop])
 ```
 
 See the **[User Guide](docs/USER_GUIDE.md)** for a jargon-free walkthrough.
@@ -197,7 +198,7 @@ You never have to remember to open the UI or re-scan manually. Because scans are
   ```yaml
   repos:
     - repo: https://github.com/PerseusArkouda/katopsis
-      rev: v0.7.0
+      rev: v0.7.1
       hooks:
         - id: katopsis-scan   # or katopsis-check
   ```

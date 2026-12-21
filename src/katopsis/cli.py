@@ -212,13 +212,17 @@ def _cmd_ui(args: argparse.Namespace) -> int:
         print("UI module is not installed yet.", file=sys.stderr)
         return 1
 
+    host = "0.0.0.0" if (args.network_access and args.host == "127.0.0.1") else args.host
+    network_access = bool(args.network_access or host in {"0.0.0.0", "::"})
+    open_browser = not args.no_browser and not (network_access and not args.browser and not args.desktop)
     run_ui(
         initial_path=Path(args.path).resolve() if args.path else None,
-        host=args.host,
+        host=host,
         port=args.port,
-        open_browser=not args.no_browser,
+        open_browser=open_browser,
         desktop=args.desktop,
         app_window=not args.browser,
+        network_access=network_access,
     )
     return 0
 
@@ -273,6 +277,7 @@ _CLI_EPILOG = """Examples:
   katopsis hook install .          Install pre-commit hook to keep map updated
   katopsis ui .                    Launch standalone Katopsis UI window
   katopsis ui . --browser          Launch UI in a regular browser tab
+  katopsis ui --network-access     Serve UI on your local network (headless)
   katopsis update                  Opt-in check for newer GitHub releases
   katopsis help scan               Show detailed help for a specific command
 """
@@ -524,6 +529,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Open in a regular browser tab instead of a standalone app window",
     )
     ui_p.add_argument("--desktop", action="store_true", help="Launch in native desktop window (requires pywebview)")
+    ui_p.add_argument(
+        "--network-access",
+        action="store_true",
+        help="Expose the UI on your local network (binds to 0.0.0.0 without auto-opening a browser; use only on a trusted LAN/VPN)",
+    )
     ui_p.set_defaults(func=_cmd_ui)
 
     upd_p = sub.add_parser(

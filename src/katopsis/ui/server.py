@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import json
 import mimetypes
 import os
+import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -229,9 +232,37 @@ def _launch_app_window(url: str, width: int = 1280, height: int = 820) -> bool:
         return False
 
 
+_SAFE_HOST_RE = re.compile(r"^[a-z0-9.\-\[\]:]+$")
+
+
+def _detect_lan_ip() -> str:
+    """Return the primary non-loopback IPv4 address via kernel routing lookup (no packets sent)."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("10.255.255.255", 1))
+        ip = str(sock.getsockname()[0])
+    except OSError:
+        return ""
+    finally:
+        sock.close()
+    return "" if _is_loopback_addr(ip) else ip
+
+
+def _is_loopback_addr(addr: str) -> bool:
+    """Return True if the client IP string refers to a loopback address."""
+    cleaned = addr.strip()
+    if cleaned.lower().startswith("::ffff:"):
+        cleaned = cleaned[7:]
+    try:
+        return ipaddress.ip_address(cleaned).is_loopback
+    except ValueError:
+        return False
+
+
 def _make_handler(
     initial_path: Path | None = None,
     auto_shutdown: bool = False,
+    allow_network: bool = False,
 ) -> type[BaseHTTPRequestHandler]:
     resolved_initial = initial_path.resolve() if initial_path is not None else None
     session_token = secrets.token_urlsafe(32)
@@ -325,12 +356,22 @@ def _make_handler(
 
         def _is_valid_host(self) -> bool:
             host_header = (self.headers.get("Host") or "").strip().lower()
-            return host_header in self._allowed_hosts()
+            if not allow_network:
+                return host_header in self._allowed_hosts()
+            return bool(host_header) and len(host_header) <= 255 and bool(_SAFE_HOST_RE.match(host_header))
 
         def _is_same_origin(self) -> bool:
             origin = (self.headers.get("Origin") or "").strip().lower()
             if origin:
-                allowed_origins = {f"http://{h}" for h in self._allowed_hosts()}
+                if allow_network:
+                    host_header = (self.headers.get("Host") or "").strip().lower()
+                    allowed_origins = (
+                        {f"http://{host_header}", f"https://{host_header}"}
+                        if host_header and len(host_header) <= 255 and _SAFE_HOST_RE.match(host_header)
+                        else set()
+                    )
+                else:
+                    allowed_origins = {f"http://{h}" for h in self._allowed_hosts()}
                 if origin not in allowed_origins:
                     return False
             fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
@@ -859,6 +900,19 @@ def _make_handler(
                 return
 
             if parsed.path == "/api/pick-folder":
+                client_ip = self.client_address[0] if self.client_address else ""
+                if allow_network and not _is_loopback_addr(client_ip):
+                    self._send_json(
+                        {
+                            "ok": False,
+                            "error": (
+                                "Native folder picker is only available on the local machine. "
+                                "Type or paste the folder path on the server instead."
+                            ),
+                        },
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
                 fallback_dir = str(resolved_initial) if resolved_initial is not None else str(Path.home())
                 current = str(body.get("current_path") or fallback_dir)
                 picked = _pick_folder_dialog(current)
@@ -1107,11 +1161,23 @@ def run_ui(
     open_browser: bool = True,
     desktop: bool = False,
     app_window: bool = True,
+    network_access: bool = False,
 ) -> None:
-    """Start the local Katopsis UI server (app window, browser, or optional pywebview)."""
+    """Start the local Katopsis UI server (app window, browser, network, or optional pywebview)."""
     threading.Thread(target=cleanup_legacy_app_profiles, daemon=True).start()
-    use_app_window = open_browser and not desktop and app_window and _find_chromium_binary() is not None
-    handler_cls = _make_handler(initial_path.resolve() if initial_path is not None else None, auto_shutdown=use_app_window)
+    allow_network = bool(network_access or host in {"0.0.0.0", "::"})
+    use_app_window = (
+        (not allow_network)
+        and open_browser
+        and not desktop
+        and app_window
+        and _find_chromium_binary() is not None
+    )
+    handler_cls = _make_handler(
+        initial_path.resolve() if initial_path is not None else None,
+        auto_shutdown=use_app_window,
+        allow_network=allow_network,
+    )
     server = _bind_server(host, port, handler_cls)
     actual_port = server.server_address[1]
     connect_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
@@ -1137,7 +1203,15 @@ def run_ui(
             server.server_close()
         return
 
-    print(f"Katopsis UI running at {url}  (Ctrl+C to stop)")
+    if allow_network:
+        net_host = _detect_lan_ip() if host in {"0.0.0.0", "::"} else host
+        print("Katopsis UI running on local network (Ctrl+C to stop):")
+        print(f"  Local:   http://127.0.0.1:{actual_port}")
+        if net_host:
+            print(f"  Network: http://{net_host}:{actual_port}")
+        print("  Warning: Exposed on the network. Use only on a trusted LAN, VPN, or Tailscale.")
+    else:
+        print(f"Katopsis UI running at {url}  (Ctrl+C to stop)")
     if open_browser:
         def _open_ui() -> None:
             if not (use_app_window and _launch_app_window(url, width=win_w, height=win_h)):

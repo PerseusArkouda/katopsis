@@ -22,8 +22,11 @@ Katopsis scans your project folder and generates a single clean summary file cal
 
 ```bash
 katopsis ui            # Opens in a clean standalone app window
-katopsis ui --browser  # Opens in a regular browser tab instead
+katopsis ui --browser         # Opens in a regular browser tab instead
+katopsis ui --network-access  # Serve on your local network / Tailscale (headless)
 ```
+
+Use `--network-access` only on a trusted LAN, VPN, or Tailscale network. On remote clients, type or paste the server folder path instead of clicking **Browse**.
 
 Katopsis launches automatically in its own standalone window (or falls back to your default web browser if no Chromium-based browser is installed).
 
@@ -127,7 +130,7 @@ You never have to remember to open the UI or re-scan manually. Because scans are
   ```yaml
   repos:
     - repo: https://github.com/PerseusArkouda/katopsis
-      rev: v0.7.0
+      rev: v0.7.1
       hooks:
         - id: katopsis-scan   # or katopsis-check
   ```

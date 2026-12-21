@@ -1144,8 +1144,8 @@ async function init() {
         headers: apiHeaders(true),
         body: JSON.stringify({ current_path: $("path-input").value }),
       });
-      if (!res.ok) throw new Error(t("status_scan_failed"));
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || t("status_scan_failed"));
       if (data.path) {
         $("path-input").value = data.path;
         applyProjectPrefs(data.path);
