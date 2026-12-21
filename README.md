@@ -21,17 +21,28 @@ Katopsis scans any repository (**Python, TypeScript/JS, PHP/Laravel, Flutter/Dar
 
 ### Verified Paired A/B Benchmark Results
 
-All runs below use **cold scans** (cache disabled), **isolated Arm A** (naked agent cannot read `AI_CODEBASE_MAP.md`), and bill **100% of map generation time and map tokens to Arm B**:
+All 5 runs below scored **NET POSITIVE** using **cold scans** (cache off), **isolated Arm A** (naked agent cannot read `AI_CODEBASE_MAP.md`), and **100% of map prep time and map tokens billed to Arm B**:
 
-| Repo Scale | Runner / Model | Mode | Total Tokens | Uncached Tokens | Wall Time | Tool Calls | Score (A -> B) | Verdict (`SHA-256`) |
-| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| **2,418 files / 263K LOC** | `agy-cli` (3 runs/task) | Focus* | **-87.8%** | **-82.8%** | **-72.1%** | **-96.5%** | `0.89 -> 1.00` (100% pass) | NET POSITIVE (`2675710d822d`) |
-| **2,418 files / 263K LOC** | `codex-cli` (3 runs/task) | Focus* | **-74.7%** | **-11.6%** | **-61.4%** | **-100.0%** | `0.73 -> 0.98` (100% pass) | NET POSITIVE (`a75f509b901d`) |
-| **FastAPI (3,055 files)** | `gemini-3.1-flash-lite` (1 run/task) | Full Map | +39.0% | **-46.8%** | **-51.7%** | **-82.1%** | `0.45 -> 0.91` | NET POSITIVE (`1699adf7a00b`) |
-| **FastAPI (3,055 files)** | `gemini-3.1-flash-lite` (1 run/task) | Focus | **-60.4%** | **-62.8%** | **-68.9%** | **-100.0%** | `0.45 -> 0.91` | NET POSITIVE (`23c5e832045e`) |
-| **Katopsis (76 files)** | `codex-cli` (1 run/task) | Full Map | **-46.1%** | **-0.3%** | **-45.9%** | **-85.7%** | `0.73 -> 0.84` | NET POSITIVE (`682170e6c140`) |
+| Repository | Runner & Mode | Uncached | Wall Time | Tools | Score (A→B) |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| **2,418 files / 263K LOC** | `agy-cli` · Focus\* | **-82.8%** | **-72.1%** | **-96.5%** | `0.89→1.00` |
+| **2,418 files / 263K LOC** | `codex-cli` · Focus\* | **-11.6%** | **-61.4%** | **-100%** | `0.73→0.98` |
+| **FastAPI (3,055 files)** | `gemini-3.1-flash-lite` · Full | **-46.8%** | **-51.7%** | **-82.1%** | `0.45→0.91` |
+| **FastAPI (3,055 files)** | `gemini-3.1-flash-lite` · Focus | **-62.8%** | **-68.9%** | **-100%** | `0.45→0.91` |
+| **Katopsis (76 files)** | `codex-cli` · Full | **-0.3%** | **-45.9%** | **-85.7%** | `0.73→0.84` |
 
-*\*In the 263K-LOC runs, `auto_onboarding` had no focus query and ran pure Full Map: on `agy-cli` it achieved `-92.5%` total tokens, `-86.3%` uncached tokens, `-75.9%` wall time, and `0.56 -> 1.00` score.*
+<details>
+<summary><strong>Total tokens, pass rates, runs/task &amp; SHA-256 verification hashes</strong></summary>
+
+- **2,418 files / 263K LOC (`agy-cli`, Focus\*, 3 runs/task):** Total tokens **-87.8%**, pass rate `75.0% -> 100.0%`, SHA-256 `2675710d822d`. Pure Full Map `auto_onboarding` subtask: `-92.5%` total tokens, `-86.3%` uncached, `-75.9%` wall time, score `0.56 -> 1.00`.
+- **2,418 files / 263K LOC (`codex-cli`, Focus\*, 3 runs/task):** Total tokens **-74.7%**, pass rate `41.7% -> 100.0%`, SHA-256 `a75f509b901d`.
+- **FastAPI, 3,055 files (`gemini-3.1-flash-lite`, Full Map, 1 run/task):** Total tokens `+39.0%`, uncached **-46.8%**, SHA-256 `1699adf7a00b`.
+- **FastAPI, 3,055 files (`gemini-3.1-flash-lite`, Focus, 1 run/task):** Total tokens **-60.4%**, uncached **-62.8%**, SHA-256 `23c5e832045e`.
+- **Katopsis, 76 files (`codex-cli`, Full Map, 1 run/task):** Total tokens **-46.1%**, pass rate `50.0% -> 75.0%`, SHA-256 `682170e6c140`.
+
+</details>
+
+*\*In the 263K-LOC runs, `auto_onboarding` had no focus query and ran pure Full Map.*
 
 > **Honest caveat:** Outcomes depend heavily on both the underlying model and the agent harness. Stronger frontier models and capable tool-using agents tend to gain much more than smaller local models. Measure net impact (including negative cases) on **your own** repository via the built-in **A/B Benchmark** UI tab or **[`benchmarks/README.md`](benchmarks/README.md)** (`--anonymize` supported for private/enterprise repos).
 
