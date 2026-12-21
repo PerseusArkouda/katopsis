@@ -12,5 +12,4 @@ build/
 htmlcov/
 .DS_Store
 Thumbs.db
-AI_CODEBASE_MAP.md
 benchmarks/results/
