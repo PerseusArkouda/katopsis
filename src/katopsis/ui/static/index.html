@@ -81,15 +81,15 @@
           <span class="hint" data-i18n="budget_hint">Controls how much detail to include so your AI assistant stays fast and focused.</span>
         </div>
 
-        <label class="field">
-          <span data-i18n="lbl_focus">Focus Slice (Optional)</span>
-          <input id="focus-input" type="text" data-i18n-placeholder="ph_focus" placeholder="e.g. auth, billing, src/api" />
-          <span class="hint" data-i18n="focus_hint">Slice the map to matching files/symbols plus their callers &amp; dependencies.</span>
-        </label>
-
-        <details class="advanced">
+        <details id="advanced-options" class="advanced">
           <summary data-i18n="adv_options">Advanced Options</summary>
           <div class="advanced-body">
+            <label class="field">
+              <span data-i18n="lbl_focus">Focus Slice (Optional)</span>
+              <input id="focus-input" type="text" data-i18n-placeholder="ph_focus" placeholder="e.g. auth, billing, src/api" />
+              <span class="hint" data-i18n="focus_hint">Slice the map to matching files/symbols plus their callers &amp; dependencies.</span>
+            </label>
+
             <label class="field">
               <span data-i18n="lbl_skip_extra">Skip Extra Files or Folders</span>
               <input id="ignores-input" type="text" data-i18n-placeholder="ph_ignores" placeholder="e.g. *.generated.ts, legacy/*" />
@@ -142,10 +142,14 @@
             <button id="hook-toggle-btn" type="button" class="btn secondary compact" data-i18n="btn_hook_install">Enable Hook</button>
           </div>
           <p class="hint automation-hint" data-i18n="hook_hint">Auto-updates AI_CODEBASE_MAP.md before every Git commit (keeps existing hooks intact and respects .gitignore).</p>
-          <button id="init-btn" type="button" class="btn primary full compact" style="margin-top:8px;" data-i18n="btn_auto_setup" data-i18n-title="btn_auto_setup_title" title="Save AI_CODEBASE_MAP.md, enable the pre-commit hook, and add a 1-line rule to AGENTS.md / CLAUDE.md">
+          <button id="init-btn" type="button" class="btn primary full compact" style="margin-top:8px;" data-i18n="btn_auto_setup" data-i18n-title="btn_auto_setup_title" title="Save AI_CODEBASE_MAP.md, enable the pre-commit hook, and add the Katopsis playbook to AGENTS.md / CLAUDE.md">
             1-Click Auto-Setup
           </button>
-          <p class="hint automation-hint" data-i18n="auto_setup_hint">Saves AI_CODEBASE_MAP.md, enables the Git hook, and adds a 1-line instruction to AGENTS.md / CLAUDE.md.</p>
+          <p class="hint automation-hint" data-i18n="auto_setup_hint">Saves AI_CODEBASE_MAP.md, enables the Git hook, and adds the Katopsis playbook (--focus, diff, scan) to AGENTS.md / CLAUDE.md.</p>
+          <button id="copy-agent-rules-btn" type="button" class="btn secondary full compact" style="margin-top:8px;" data-i18n="btn_copy_agent_rules">
+            Copy Agent Rules
+          </button>
+          <p class="hint automation-hint" data-i18n="agent_rules_hint">Copies ready-to-paste agent instructions with your local Katopsis CLI path (including --focus and diff) for global or project agent rules.</p>
         </div>
       </section>
     </aside>
@@ -155,6 +159,7 @@
         <button class="tab active" data-tab="markdown" data-i18n="tab_markdown">AI_CODEBASE_MAP.md</button>
         <button class="tab" data-tab="architecture" data-i18n="tab_architecture">Hubs &amp; Flow</button>
         <button class="tab" data-tab="symbols" data-i18n="tab_symbols">Symbols &amp; Routes</button>
+        <button class="tab" data-tab="benchmark" data-i18n="tab_benchmark">A/B Benchmark</button>
         <button class="tab" data-tab="json" data-i18n="tab_json">Raw JSON</button>
         <button class="tab" data-tab="guide" data-i18n="tab_guide">Guide &amp; Help</button>
       </nav>
@@ -244,6 +249,192 @@
         <div id="symbols-list" class="symbols-list"></div>
       </div>
 
+      <div id="tab-benchmark" class="tab-pane">
+        <div class="callout bench-callout">
+          <span class="bench-offline-badge" data-i18n="bench_offline_pill">100% Offline Core: No API key needed for scanning</span>
+          <div>
+            <strong data-i18n="callout_bench_title">Optional measurement tool:</strong>
+            <span data-i18n="callout_bench_body">Katopsis builds your AI_CODEBASE_MAP.md completely offline without any API key. Use this optional tab only if you want to measure how much time and tokens Katopsis saves (or costs) with an AI model on your project. Map creation time and 100% of map tokens are fairly billed to Katopsis.</span>
+          </div>
+        </div>
+
+        <div id="bench-config-card" class="card">
+          <h3 data-i18n="bench_config_title">Benchmark Setup</h3>
+          <div class="bench-form-grid">
+            <label class="field">
+              <span data-i18n="bench_lbl_runner">Runner / Provider</span>
+              <select id="bench-runner">
+                <option value="gemini">Gemini API (gemini)</option>
+                <option value="openai">OpenAI / Compatible (openai)</option>
+                <option value="anthropic">Anthropic API (anthropic)</option>
+                <option value="claude-cli">Claude Code CLI (claude-cli)</option>
+                <option value="codex-cli">Codex CLI (codex-cli)</option>
+                <option value="agy-cli">Antigravity CLI (agy-cli)</option>
+                <option value="mock">Offline Mock (demo only)</option>
+              </select>
+              <span class="hint" data-i18n="bench_hint_runner">Choose which AI service will answer the test questions. Pick Offline Mock to preview without any key.</span>
+            </label>
+            <label id="bench-apikey-wrap" class="field">
+              <span data-i18n="bench_lbl_apikey">API Key</span>
+              <input id="bench-apikey" type="password" autocomplete="off" data-i18n-placeholder="bench_ph_apikey" placeholder="Paste API key (kept in memory only)" />
+              <div class="bench-key-meta">
+                <label class="checkbox-row">
+                  <input id="bench-remember-key" type="checkbox" checked />
+                  <span data-i18n="bench_lbl_remember_key">Save encrypted locally</span>
+                </label>
+                <button id="bench-clear-key-btn" type="button" class="link-btn" hidden data-i18n="btn_bench_clear_key">Forget saved key</button>
+              </div>
+              <span class="hint" data-i18n="bench_hint_apikey">Stored encrypted in your OS user folder only when checked (DPAPI on Windows). Never saved inside your repo.</span>
+            </label>
+            <label id="bench-baseurl-wrap" class="field" hidden>
+              <span data-i18n="bench_lbl_baseurl">Base URL (optional)</span>
+              <input id="bench-baseurl" type="text" placeholder="https://api.openai.com/v1" />
+              <span class="hint" data-i18n="bench_hint_baseurl">Leave empty for OpenAI, or enter a compatible local/proxy endpoint URL.</span>
+            </label>
+          </div>
+
+          <div class="bench-conn-bar">
+            <button id="bench-connect-btn" type="button" class="btn secondary compact" data-i18n="btn_bench_connect">Connect &amp; Load Models</button>
+            <span id="bench-conn-badge" class="conn-badge disconnected">
+              <i class="conn-dot"></i>
+              <span id="bench-conn-text" data-i18n="bench_conn_idle">Not connected</span>
+            </span>
+          </div>
+
+          <div class="bench-section-divider"></div>
+
+          <div class="bench-form-grid">
+            <label class="field">
+              <span data-i18n="bench_lbl_model">Model</span>
+              <select id="bench-model" disabled>
+                <option value="">--</option>
+              </select>
+              <span class="hint" data-i18n="bench_hint_model">Unlocks after connecting. Faster lite models keep free-tier and API costs very low.</span>
+            </label>
+            <label class="field">
+              <span data-i18n="bench_lbl_runs">Runs per Task</span>
+              <select id="bench-runs">
+                <option value="1" selected>1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="5">5</option>
+              </select>
+              <span class="hint" data-i18n="bench_hint_runs">1 is fast for a quick check; 2 or 3 smooths out AI randomness using median/mean averages.</span>
+            </label>
+          </div>
+
+          <div class="bench-options-row">
+            <div class="bench-option-item">
+              <label class="checkbox-row">
+                <input id="bench-focus" type="checkbox" />
+                <span data-i18n="bench_lbl_focus">Use Focus Mode per task (smaller targeted map)</span>
+              </label>
+              <span class="hint" data-i18n="bench_hint_focus">Builds a smaller slice around each question instead of sending the whole project map.</span>
+            </div>
+            <div class="bench-option-item">
+              <label class="checkbox-row">
+                <input id="bench-cache" type="checkbox" />
+                <span data-i18n="bench_lbl_cache">Allow incremental cache (unchecked = cold scan)</span>
+              </label>
+              <span class="hint" data-i18n="bench_hint_cache">Keep unchecked for the strictest test (measures a fresh scan every time).</span>
+            </div>
+            <div id="bench-isolate-wrap" class="bench-option-item" hidden>
+              <label class="checkbox-row">
+                <input id="bench-isolate-map" type="checkbox" checked />
+                <span data-i18n="bench_lbl_isolate">Temporarily hide AI_CODEBASE_MAP.md during Arm A</span>
+              </label>
+              <span class="hint" data-i18n="bench_hint_isolate">Applies only if generated by Katopsis. Recreates the map for Arm B and automatically restores your original file afterwards (even on cancel or error).</span>
+            </div>
+          </div>
+
+          <div class="bench-actions-row">
+            <button id="bench-start-btn" type="button" class="btn primary" disabled data-i18n="btn_bench_start">Run A/B Benchmark</button>
+            <button id="bench-cancel-btn" type="button" class="btn secondary" hidden data-i18n="btn_bench_cancel">Cancel</button>
+            <span id="bench-target-hint" class="hint"></span>
+          </div>
+        </div>
+
+        <div id="bench-progress-card" class="card" style="margin-top:12px;" hidden>
+          <div class="bench-progress-head">
+            <strong id="bench-progress-label">0 / 0 (0%)</strong>
+            <span id="bench-elapsed" class="mini-label">0.0s</span>
+          </div>
+          <div class="bench-progress-bar">
+            <div id="bench-progress-fill" class="bench-progress-fill" style="width:0%"></div>
+          </div>
+          <p id="bench-current-step" class="hint" style="margin:8px 0 6px;"></p>
+          <pre id="bench-live-log" class="bench-log"></pre>
+        </div>
+
+        <div id="bench-results" style="margin-top:12px;" hidden>
+          <div id="bench-verdict-banner" class="card bench-verdict-banner">
+            <div>
+              <span id="bench-verdict-badge" class="verdict-badge">-</span>
+              <span id="bench-meta-line" class="hint" style="margin-left:10px;"></span>
+            </div>
+            <code id="bench-hash" class="mini-label"></code>
+          </div>
+
+          <div id="bench-warnings" class="bench-warnings" hidden></div>
+
+          <div id="bench-charts" class="bench-charts-grid" style="margin-top:12px;"></div>
+
+          <div class="card" style="margin-top:12px;">
+            <h3 data-i18n="bench_table_title">Per-Task Breakdown</h3>
+            <div class="table-wrap">
+              <table id="bench-task-table" class="data-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="bench_col_task">Task</th>
+                    <th data-i18n="bench_col_cat">Category</th>
+                    <th data-i18n="bench_col_tokens">Tokens (A -&gt; B)</th>
+                    <th data-i18n="bench_col_wall">Wall ms (A -&gt; B)</th>
+                    <th data-i18n="bench_col_tools">Tools (A -&gt; B)</th>
+                    <th data-i18n="bench_col_score">Score (A -&gt; B)</th>
+                    <th data-i18n="bench_col_verdict">Verdict</th>
+                  </tr>
+                </thead>
+                <tbody id="bench-task-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:12px;">
+            <div class="bench-report-head">
+              <h3 data-i18n="bench_report_title">Technical Report</h3>
+              <div class="bench-report-controls">
+                <label class="checkbox-row">
+                  <input id="bench-anon-toggle" type="checkbox" checked />
+                  <span data-i18n="bench_lbl_anon">Anonymize for sharing</span>
+                </label>
+                <select id="bench-format-select">
+                  <option value="markdown" selected>Markdown</option>
+                  <option value="json">JSON</option>
+                </select>
+                <button id="bench-copy-report-btn" type="button" class="btn secondary compact" data-i18n="btn_bench_copy">Copy Report</button>
+                <button id="bench-download-md-btn" type="button" class="btn secondary compact" data-i18n="btn_bench_download">Download .md</button>
+              </div>
+            </div>
+            <p class="hint" style="margin:6px 0 10px;" data-i18n="bench_report_hint">Reports include full methodology and metric definitions so any AI can analyze them standalone. Uncheck "Anonymize for sharing" locally to include per-task prompts, scoring rubrics, and raw answers for deep AI debugging.</p>
+            <pre id="bench-report-output" class="code-view bench-report-pre"></pre>
+          </div>
+
+          <div id="bench-share-box" class="card bench-share-box" style="margin-top:12px;">
+            <h3 data-i18n="bench_share_title">Help Improve Katopsis</h3>
+            <p data-i18n="bench_share_p">Real-world numbers (positive or negative) on diverse repositories help make Katopsis better for everyone. Sharing is completely optional, and anonymized mode strips your repo name, paths, prompts, and answers while keeping verifiable metrics and the SHA-256 hash.</p>
+            <ol class="bench-share-steps">
+              <li data-i18n="bench_share_step1">Keep "Anonymize for sharing" enabled for private or company repos.</li>
+              <li data-i18n="bench_share_step2">Click "Copy Anonymized Report" below.</li>
+              <li data-i18n="bench_share_step3">Open GitHub Discussions and paste it into a new Show and tell post.</li>
+            </ol>
+            <div class="bench-actions-row">
+              <button id="bench-copy-anon-btn" type="button" class="btn primary compact" data-i18n="btn_bench_copy_anon">Copy Anonymized Report</button>
+              <a class="btn secondary compact" href="https://github.com/PerseusArkouda/katopsis/discussions/new?category=show-and-tell" target="_blank" rel="noopener noreferrer" data-i18n="btn_bench_github">Share on GitHub Discussions</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div id="tab-json" class="tab-pane">
         <div class="callout">
           <strong data-i18n="callout_json_title">For Automation &amp; Tools:</strong>
@@ -276,9 +467,16 @@
           <article class="card guide-card">
             <h3 data-i18n="guide_lang_title">Custom Languages (Drop-In Translations)</h3>
             <p data-i18n="guide_lang_p"></p>
-            <p class="mini-label" style="margin-top:10px;" data-i18n="guide_lang_folder_label">Drop translated JSON files here:</p>
+            <div class="locale-btn-row">
+              <button id="copy-locale-btn" type="button" class="btn secondary compact" data-i18n="btn_copy_locale">Copy en.json Template</button>
+              <button id="download-locale-btn" type="button" class="btn secondary compact" data-i18n="btn_download_locale">Download en.json Template</button>
+            </div>
+            <textarea id="locale-editor" class="locale-editor" rows="7" data-i18n-placeholder="ph_locale_editor" placeholder="Paste translated JSON here (keep keys intact and update _meta.code, _meta.name, _meta.ai_language_name)..."></textarea>
+            <div class="locale-btn-row" style="margin-top:8px;">
+              <button id="save-locale-btn" type="button" class="btn primary compact" data-i18n="btn_save_locale">Save &amp; Apply Language</button>
+            </div>
+            <p class="mini-label" style="margin-top:12px;" data-i18n="guide_lang_folder_label">Saved languages folder:</p>
             <pre id="locales-dir-box" class="mini-code"></pre>
-            <button id="download-locale-btn" type="button" class="btn secondary" style="margin-top:8px;" data-i18n="btn_download_locale">Download en.json Template</button>
           </article>
 
           <article class="card guide-card">
@@ -316,7 +514,7 @@ katopsis hook install .
 # Or via the pre-commit framework (.pre-commit-config.yaml)
 repos:
   - repo: https://github.com/PerseusArkouda/katopsis
-    rev: v0.6.1
+    rev: v0.7.0
     hooks:
       - id: katopsis-scan</pre>
           </article>

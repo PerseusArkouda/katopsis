@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import posixpath
 from collections import Counter, deque
 
-from katopsis.budget import compute_budget_plan
+from katopsis.budget import compute_budget_plan, count_effective_files
+from katopsis.discovery import is_auxiliary_path
 from katopsis.graph import _layer_key
 from katopsis.health import analyze_health
 from katopsis.models import CodebaseMap, FileRecord
@@ -59,24 +61,62 @@ def expand_neighborhood(
 
 
 def find_focus_seeds(files: list[FileRecord], query: str) -> list[str]:
-    """Match files whose path, symbols, or routes contain any comma-separated query term."""
+    """Match files using per-term tiered precision (exact stem/symbol first)."""
     terms = [t.strip().lower() for t in query.split(",") if t.strip()]
     if not terms:
         return []
 
-    matched: list[str] = []
-    for f in files:
-        path_lower = f.rel_path.lower()
-        sym_haystack = " ".join(f"{s.name} {s.signature}" for s in f.symbols).lower()
-        route_haystack = " ".join(f"{r.method} {r.path} {r.handler}" for r in f.routes).lower()
-        if any(
-            term in path_lower or term in sym_haystack or term in route_haystack
-            for term in terms
-        ):
-            matched.append(f.rel_path)
+    def _stem(rel: str) -> str:
+        return posixpath.splitext(posixpath.basename(rel.lower()))[0]
 
-    matched.sort()
-    return matched
+    prod_files = [
+        f for f in files if not f.is_test and not is_auxiliary_path(f.rel_path)
+    ]
+    matched: set[str] = set()
+
+    for term in terms:
+        tier1 = [
+            f.rel_path
+            for f in prod_files
+            if f.rel_path.lower() == term
+            or _stem(f.rel_path) == term
+            or any(s.name.lower() == term for s in f.symbols)
+            or any(term in r.path.lower() for r in f.routes)
+        ]
+        if tier1:
+            matched.update(tier1)
+            continue
+
+        tier2 = [
+            f.rel_path
+            for f in prod_files
+            if term in f.rel_path.lower()
+            or any(term in s.name.lower() for s in f.symbols)
+            or any(term in f"{r.method} {r.path} {r.handler}".lower() for r in f.routes)
+        ]
+        if tier2:
+            matched.update(tier2)
+            continue
+
+        tier3 = [
+            f.rel_path
+            for f in prod_files
+            if any(term in f"{s.name} {s.signature}".lower() for s in f.symbols)
+        ]
+        if tier3:
+            matched.update(tier3)
+            continue
+
+        tier4 = [
+            f.rel_path
+            for f in files
+            if term in f.rel_path.lower()
+            or any(term in f"{s.name} {s.signature}".lower() for s in f.symbols)
+            or any(term in f"{r.method} {r.path} {r.handler}".lower() for r in f.routes)
+        ]
+        matched.update(tier4)
+
+    return sorted(matched)
 
 
 def slice_codebase_map(
@@ -101,10 +141,12 @@ def slice_codebase_map(
     sliced_routes = [r for r in cmap.routes if r.file in included]
     sliced_models = [m for m in cmap.data_models if m.file in included]
 
-    test_paths = {f.rel_path for f in sliced_files if f.is_test}
+    excluded_layer_paths = {
+        f.rel_path for f in sliced_files if f.is_test or is_auxiliary_path(f.rel_path)
+    }
     layer_counter: Counter[tuple[str, str]] = Counter()
     for src, dst in sliced_edges:
-        if src in test_paths or dst in test_paths:
+        if src in excluded_layer_paths or dst in excluded_layer_paths:
             continue
         l_src = _layer_key(src)
         l_dst = _layer_key(dst)
@@ -118,7 +160,7 @@ def slice_codebase_map(
     health = analyze_health(sliced_files, sliced_edges)
     total_files = len(sliced_files)
     total_loc = sum(f.loc for f in sliced_files)
-    plan = compute_budget_plan(total_files, cmap.budget_tokens)
+    plan = compute_budget_plan(count_effective_files(sliced_files), cmap.budget_tokens)
 
     return CodebaseMap(
         repo_name=cmap.repo_name,

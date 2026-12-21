@@ -83,7 +83,40 @@ def test_focus_slicer_and_neighborhood(tmp_path: Path) -> None:
     assert focused1.focus_matched == ["auth/tokens.py"]
     assert {f.rel_path for f in focused1.files} == {"auth/tokens.py", "auth/service.py"}
     assert "Focus Slice:" in md1
+    assert "Focus Dependency Graph (exact imports):" in md1
+    assert "used by:" in md1 or "imports:" in md1
     assert "billing/invoice.py" not in md1
+
+
+def test_tiered_focus_precision_and_full_map_dep_edges(tmp_path: Path) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "budget.py").write_text(
+        "class BudgetPlan:\n    pass\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "pkg" / "runner.py").write_text(
+        "from pkg.budget import BudgetPlan\n\n"
+        "def run_scan(budget_tokens: int) -> BudgetPlan:\n"
+        "    del budget_tokens\n"
+        "    return BudgetPlan()\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "cli.py").write_text(
+        "from pkg.runner import run_scan\n\n"
+        "def main() -> None:\n"
+        "    run_scan(1000)\n",
+        encoding="utf-8",
+    )
+    cmap = scan_codebase(ScanConfig(root=tmp_path, include_git=False, use_cache=False))
+
+    # Exact stem match wins over parameter substring `budget_tokens` in runner.py
+    assert find_focus_seeds(cmap.files, "budget") == ["pkg/budget.py"]
+
+    full_md = render_markdown(cmap)
+    assert "used by:" in full_md
+    assert "Key File Dependencies (Entry Points & Routes):" in full_md
+    assert "`cli.py`" in full_md
+    assert "`pkg/runner.py`" in full_md
 
 
 def test_cli_scan_focus(tmp_path: Path, capsys) -> None:

@@ -118,9 +118,19 @@ def test_onboarding_init_and_idempotency(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "app.py").write_text("def run():\n    return 1\n", encoding="utf-8")
 
     # 1. Creates AGENTS.md, AI_CODEBASE_MAP.md, and hook
+    from katopsis.onboarding import format_agent_rules
+
     res = init_project(tmp_path, executable="katopsis", include_git=False, use_cache=False)
     assert (tmp_path / "AI_CODEBASE_MAP.md").is_file()
     assert (tmp_path / "AGENTS.md").is_file()
+    agents_text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert "--focus <term> --hops 2 --stdout" in agents_text
+    assert "diff . --stdout" in agents_text
+    map_text = (tmp_path / "AI_CODEBASE_MAP.md").read_text(encoding="utf-8")
+    assert "**Agent Usage:**" in map_text
+    assert "katopsis scan . --focus <term> --hops 2 --stdout" in map_text
+    quoted_rules = format_agent_rules(r"C:\My Tools\katopsis.exe")
+    assert '"C:\\My Tools\\katopsis.exe" scan .' in quoted_rules
     assert res["rule_status"] == "created"
     assert res["hook_status"] == "installed"
     assert (tmp_path / ".git" / "hooks" / "pre-commit").is_file()
@@ -141,6 +151,8 @@ def test_onboarding_init_and_idempotency(tmp_path: Path, monkeypatch) -> None:
     content = claude.read_text(encoding="utf-8")
     assert "Always write tests." in content
     assert "AI_CODEBASE_MAP.md" in content
+    assert "--focus <term> --hops 2 --stdout" in content
+    assert "diff . --stdout" in content
 
     # 4. CLI init works on non-git repo gracefully
     non_git = tmp_path / "nongit"
@@ -177,6 +189,13 @@ def test_ui_hook_and_init_endpoints_security_and_flow(tmp_path: Path) -> None:
         conn.request("GET", "/")
         token = _extract_token(conn.getresponse().read().decode("utf-8"))
         headers = {"X-Katopsis-Token": token, "Content-Type": "application/json"}
+
+        # /api/info exposes cli_command and agent_rules_snippet
+        conn.request("GET", "/api/info", headers=headers)
+        info_data = json.loads(conn.getresponse().read().decode("utf-8"))
+        assert info_data["cli_command"]
+        assert "AI_CODEBASE_MAP.md" in info_data["agent_rules_snippet"]
+        assert "--focus" in info_data["agent_rules_snippet"]
 
         # Unscanned directory rejected for hook-status, hook-toggle, and init-project
         for ep in ("/api/hook-status", "/api/hook-toggle", "/api/init-project"):

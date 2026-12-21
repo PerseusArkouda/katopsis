@@ -19,11 +19,13 @@ Generates a compact, ground-truth `AI_CODEBASE_MAP.md` offline in under a second
 
 Katopsis scans any repository (**Python, TypeScript/JS, PHP/Laravel, Flutter/Dart, Go, Rust, Java/Kotlin, C#, C/C++, Ruby, SQL, GraphQL, Protobuf**) and builds an architectural blueprint directly from your files on disk — so AI coding agents immediately know where everything lives, how modules connect, and which commands are verified without burning context window reading files one by one.
 
-### Measured Impact (Paired Evaluation on Real Repos)
+### Measured Impact (Initial Orientation Checks)
 
-- **26–48% less context** compared to standard directory tree + README orientation
+- **26–48% less context** compared to standard directory tree + README orientation (initial static-context checks)
 - **14/15** orientation questions answered from the map alone
 - **0.14–0.66s** scan times with **byte-identical** reruns
+
+> Want to verify net token/time impact on **your own** codebase (including cold map-generation overhead and negative cases)? Run the open paired A/B harness in **[`benchmarks/README.md`](benchmarks/README.md)** (`--anonymize` supported for private/enterprise repos).
 
 ---
 
@@ -154,7 +156,7 @@ You never have to remember to open the UI or re-scan manually. Because scans tak
   ```yaml
   repos:
     - repo: https://github.com/PerseusArkouda/katopsis
-      rev: v0.6.1
+      rev: v0.7.0
       hooks:
         - id: katopsis-scan   # or katopsis-check
   ```

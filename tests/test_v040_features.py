@@ -146,3 +146,63 @@ def test_hide_console_window_only_when_owned(monkeypatch) -> None:
     monkeypatch.setattr(ctypes, "windll", _make_windll([200, 100, 50]), raising=False)
     assert cli._hide_console_window_if_owned() is False
     assert shown == []
+
+
+def test_save_user_locale_and_api_endpoint(tmp_path: Path) -> None:
+    import pytest
+
+    from katopsis.i18n import save_user_locale
+
+    user_dir = tmp_path / "custom_locales"
+    for bad in (
+        "{not json",
+        json.dumps({"_meta": {"code": "../evil"}, "btn_scan": "x"}),
+        json.dumps({"_meta": {"code": "de"}}),
+    ):
+        with pytest.raises(ValueError):
+            save_user_locale(bad, user_dir=user_dir)
+
+    valid_json = json.dumps(
+        {
+            "_meta": {"code": "fr", "name": "Français", "ai_language_name": "French"},
+            "btn_scan": "Analyser le projet",
+        }
+    )
+    code, path = save_user_locale(valid_json, user_dir=user_dir)
+    assert code == "fr"
+    assert path.is_file()
+
+    # Verify POST /api/locales requires CSRF token and saves cleanly into isolated KATOPSIS_DATA_DIR
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), server._make_handler(tmp_path))
+    port = srv.server_address[1]
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request(
+            "POST",
+            "/api/locales",
+            body=json.dumps({"json_text": valid_json}),
+            headers={"Content-Type": "application/json"},
+        )
+        unauth = conn.getresponse()
+        unauth.read()
+        assert unauth.status == 403
+
+        conn.request("GET", "/")
+        token = re.search(r'name="katopsis-token"\s+content="([^"]+)"', conn.getresponse().read().decode("utf-8")).group(1)
+        conn.request(
+            "POST",
+            "/api/locales",
+            body=json.dumps({"json_text": valid_json}),
+            headers={"X-Katopsis-Token": token, "Content-Type": "application/json"},
+        )
+        resp = conn.getresponse()
+        payload = json.loads(resp.read().decode("utf-8"))
+        assert resp.status == 200
+        assert payload["ok"] is True
+        assert payload["code"] == "fr"
+        assert payload["locales"]["fr"]["btn_scan"] == "Analyser le projet"
+    finally:
+        srv.shutdown()
+        srv.server_close()

@@ -7,7 +7,13 @@ from collections import Counter, defaultdict
 from typing import Any
 
 from katopsis import __version__
-from katopsis.budget import BudgetPlan, compute_budget_plan, estimate_tokens
+from katopsis.budget import (
+    BudgetPlan,
+    compute_budget_plan,
+    count_effective_files,
+    estimate_tokens,
+)
+from katopsis.discovery import is_auxiliary_path
 from katopsis.models import CodebaseMap, FileRecord
 
 _VERSIONED_SIBLING_RE = re.compile(r"^(.+?)[-_.]v(\d+)(\.[^./]+)$", re.IGNORECASE)
@@ -53,14 +59,15 @@ def _build_tree_dict(files: list[FileRecord]) -> dict[str, Any]:
     return root
 
 
-def _subtree_stats(node: dict[str, Any]) -> tuple[int, str, bool]:
-    """Return (file_count, dominant_language, all_tests)."""
+def _subtree_stats(node: dict[str, Any]) -> tuple[int, str, bool, bool]:
+    """Return (file_count, dominant_language, all_tests, all_aux)."""
     count = 0
     langs: Counter[str] = Counter()
     all_tests = True
+    all_aux = True
 
     def _walk(curr: dict[str, Any]) -> None:
-        nonlocal count, all_tests
+        nonlocal count, all_tests, all_aux
         for val in curr.values():
             if isinstance(val, FileRecord):
                 count += 1
@@ -68,12 +75,14 @@ def _subtree_stats(node: dict[str, Any]) -> tuple[int, str, bool]:
                     langs[val.language] += 1
                 if not val.is_test:
                     all_tests = False
+                if not (is_auxiliary_path(val.rel_path) or val.language == "Markdown"):
+                    all_aux = False
             else:
                 _walk(val)
 
     _walk(node)
     dom = min(langs.items(), key=lambda kv: (-kv[1], kv[0]))[0] if langs else ""
-    return count, dom, all_tests
+    return count, dom, all_tests, (all_aux and not all_tests)
 
 
 def _format_leaf(display_name: str, rec: FileRecord) -> str:
@@ -109,8 +118,8 @@ def _render_tree(
             def _entry_priority(item: tuple[str, Any]) -> tuple[int, float, str]:
                 k, v = item
                 if isinstance(v, dict):
-                    cnt, _, all_t = _subtree_stats(v)
-                    return (1 if all_t else 0, -float(cnt), k)
+                    cnt, _, all_t, all_a = _subtree_stats(v)
+                    return (1 if (all_t or all_a) else 0, -float(cnt), k)
                 return (2, -v.centrality, k)
 
             kept = sorted(entries, key=_entry_priority)[:max_entries]
@@ -142,14 +151,24 @@ def _render_tree(
                     lines.append(f"{prefix}{connector}{_format_leaf(display, curr)}")
                     continue
 
-                count, dom, all_tests = _subtree_stats(curr)
-                if (collapse_tests and all_tests and count > 2) or (
-                    depth >= max_depth and count > 1
+                count, dom, all_tests, all_aux = _subtree_stats(curr)
+                if (
+                    (collapse_tests and all_tests and count > 2)
+                    or (collapse_tests and all_aux and count > 3)
+                    or (all_aux and count > 8)
+                    or (depth >= max_depth and count > 1)
                 ):
                     unit = "file" if count == 1 else "files"
-                    meta = f"tests: {count}" if all_tests else f"{count} {unit}"
-                    if dom and not all_tests:
-                        meta += f", {dom}"
+                    if all_tests:
+                        meta = f"tests: {count}"
+                    elif all_aux:
+                        meta = f"docs/examples: {count} {unit}"
+                        if dom:
+                            meta += f", {dom}"
+                    else:
+                        meta = f"{count} {unit}"
+                        if dom:
+                            meta += f", {dom}"
                     lines.append(f"{prefix}{connector}{display}/ [{meta}]")
                 else:
                     lines.append(f"{prefix}{connector}{display}/")
@@ -162,6 +181,61 @@ def _render_tree(
 
     _emit(tree, "", 1)
     return "\n".join(lines)
+
+
+def _build_dep_lookup(
+    cmap: CodebaseMap,
+    by_path: dict[str, FileRecord],
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """Build sorted (outgoing, incoming) direct file-dependency lists."""
+    raw_out: dict[str, set[str]] = {}
+    raw_in: dict[str, set[str]] = {}
+    for src, dst in cmap.dependency_edges:
+        if src == dst:
+            continue
+        raw_out.setdefault(src, set()).add(dst)
+        raw_in.setdefault(dst, set()).add(src)
+
+    def _is_prod(rel: str) -> bool:
+        rec = by_path.get(rel)
+        return rec is not None and not rec.is_test and not is_auxiliary_path(rel)
+
+    def _sort_key(rel: str) -> tuple[float, int, str]:
+        rec = by_path.get(rel)
+        if rec is None:
+            return (0.0, 0, rel)
+        return (-rec.centrality, -rec.in_degree, rel)
+
+    def _finalize(raw: dict[str, set[str]]) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for node, neighbors in raw.items():
+            prod_neighbors = [n for n in neighbors if _is_prod(n)]
+            chosen = prod_neighbors if prod_neighbors else list(neighbors)
+            out[node] = sorted(chosen, key=_sort_key)
+        return out
+
+    return _finalize(raw_out), _finalize(raw_in)
+
+
+def _format_dep_inline(
+    path: str,
+    outgoing: dict[str, list[str]],
+    incoming: dict[str, list[str]],
+    limit: int = 5,
+) -> str:
+    """Format direct imports and callers inline with deterministic truncation."""
+    parts: list[str] = []
+    out_list = outgoing.get(path) or []
+    in_list = incoming.get(path) or []
+    if out_list:
+        shown = ", ".join(f"`{p}`" for p in out_list[:limit])
+        extra = f" (+{len(out_list) - limit})" if len(out_list) > limit else ""
+        parts.append(f"imports: {shown}{extra}")
+    if in_list:
+        shown = ", ".join(f"`{p}`" for p in in_list[:limit])
+        extra = f" (+{len(in_list) - limit})" if len(in_list) > limit else ""
+        parts.append(f"used by: {shown}{extra}")
+    return " | ".join(parts)
 
 
 def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
@@ -191,6 +265,10 @@ def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
             f"- **Focus Slice:** `{cmap.focus_query}` "
             f"({len(cmap.focus_matched)} matched seed files + neighborhood -> {cmap.total_files} files)"
         )
+    snap_lines.append(
+        "- **Agent Usage:** Deterministic map from disk; answer structure, symbol, and dependency questions directly "
+        "before opening files. Drill down on demand: `katopsis scan . --focus <term> --hops 2 --stdout` | `katopsis diff . --stdout`"
+    )
     if cmap.stack.instruction_files:
         inst = ", ".join(f"`{p}`" for p in cmap.stack.instruction_files)
         snap_lines.append(f"- **Human Instructions (Authoritative — Read First):** {inst}")
@@ -270,11 +348,19 @@ def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
                 f"  - *(+{len(cmap.data_models) - max_models} more models omitted)*"
             )
 
-    # Core Modules & Symbols ranked by architectural centrality
+    # Core Modules & Symbols ranked by architectural centrality (production files first)
     ranked_files = [
-        f for f in cmap.files
-        if f.symbols and not f.is_test and f.language != "Markdown"
+        f
+        for f in cmap.files
+        if f.symbols
+        and not f.is_test
+        and f.language != "Markdown"
+        and not is_auxiliary_path(f.rel_path)
     ]
+    if not ranked_files:
+        ranked_files = [
+            f for f in cmap.files if f.symbols and not f.is_test and f.language != "Markdown"
+        ]
     ranked_files.sort(key=lambda f: (-f.centrality, -f.in_degree, f.rel_path))
 
     ranked_files, collapsed_versions = _collapse_versioned_symbol_files(ranked_files)
@@ -309,15 +395,62 @@ def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
     # 5. Dependency Hubs & Architecture Flow
     arch_lines = ["## 5. Dependency Hubs & Architecture Flow"]
     by_path = {f.rel_path: f for f in cmap.files}
+    outgoing_deps, incoming_deps = _build_dep_lookup(cmap, by_path)
+    shown_hubs = set(cmap.hub_files[: plan.max_hubs])
     if cmap.hub_files:
         arch_lines.append("- **Core Dependency Hubs (most imported internally):**")
         for path in cmap.hub_files[: plan.max_hubs]:
             rec = by_path[path]
+            dep_str = _format_dep_inline(path, outgoing_deps, incoming_deps, limit=5)
+            suffix = f" | {dep_str}" if dep_str else ""
             arch_lines.append(
-                f"  - `{path}` (imported by {rec.in_degree}, imports {rec.out_degree}, score {rec.centrality})"
+                f"  - `{path}` (imported by {rec.in_degree}, imports {rec.out_degree}, score {rec.centrality}){suffix}"
             )
     else:
         arch_lines.append("- **Core Dependency Hubs:** none detected (standalone or external-only imports)")
+
+    if cmap.focus_query:
+        focus_limit = max(8, plan.max_hubs)
+        focus_nodes: list[str] = []
+        seen_focus: set[str] = set()
+        for p in cmap.focus_matched:
+            if p not in seen_focus and (p in outgoing_deps or p in incoming_deps):
+                seen_focus.add(p)
+                focus_nodes.append(p)
+        for f in ranked_files:
+            if len(focus_nodes) >= focus_limit:
+                break
+            p = f.rel_path
+            if p not in seen_focus and (p in outgoing_deps or p in incoming_deps):
+                seen_focus.add(p)
+                focus_nodes.append(p)
+        if focus_nodes:
+            arch_lines.append("- **Focus Dependency Graph (exact imports):**")
+            for p in focus_nodes:
+                dep_str = _format_dep_inline(p, outgoing_deps, incoming_deps, limit=6)
+                if dep_str:
+                    arch_lines.append(f"  - `{p}` | {dep_str}")
+    else:
+        key_limit = min(8, plan.max_hubs)
+        key_dep_nodes: list[str] = []
+        seen_key: set[str] = set()
+        for p in [*cmap.entrypoints, *(r.file for r in cmap.routes)]:
+            if len(key_dep_nodes) >= key_limit:
+                break
+            if p in seen_key or p in shown_hubs:
+                continue
+            rec = by_path.get(p)
+            if rec is None or rec.is_test or is_auxiliary_path(p):
+                continue
+            if p in outgoing_deps or p in incoming_deps:
+                seen_key.add(p)
+                key_dep_nodes.append(p)
+        if key_dep_nodes:
+            arch_lines.append("- **Key File Dependencies (Entry Points & Routes):**")
+            for p in key_dep_nodes:
+                dep_str = _format_dep_inline(p, outgoing_deps, incoming_deps, limit=5)
+                if dep_str:
+                    arch_lines.append(f"  - `{p}` | {dep_str}")
 
     if cmap.layer_edges:
         arch_lines.append("- **Module / Layer Flow:**")
@@ -367,7 +500,8 @@ def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
 
 def render_markdown(cmap: CodebaseMap) -> str:
     """Render deterministic AI_CODEBASE_MAP.md enforcing the configured token budget."""
-    plan = compute_budget_plan(cmap.total_files, cmap.budget_tokens)
+    plan_files = count_effective_files(cmap.files) if cmap.files else cmap.total_files
+    plan = compute_budget_plan(plan_files, cmap.budget_tokens)
     output = _render_with_plan(cmap, plan)
 
     # Progressive deterministic tightening if over budget

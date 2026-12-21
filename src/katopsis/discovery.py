@@ -254,6 +254,36 @@ def _is_minified(name: str) -> bool:
 
 _DOC_EXTENSIONS: frozenset[str] = frozenset({".md", ".mdx", ".rst", ".txt", ".adoc"})
 
+AUXILIARY_DIRS: frozenset[str] = frozenset(
+    {
+        "docs",
+        "doc",
+        "documentation",
+        "docs_src",
+        "examples",
+        "example",
+        "samples",
+        "sample",
+        "tutorials",
+        "tutorial",
+        "demos",
+        "demo",
+        "benchmarks",
+        "benchmark",
+        "proof",
+        "proofs",
+    }
+)
+
+
+def is_auxiliary_path(rel_path: str) -> bool:
+    """Return True for docs, tutorials, examples, benchmarks, and proof scripts."""
+    parts = rel_path.lower().split("/")
+    if any(p in AUXILIARY_DIRS for p in parts[:-1]):
+        return True
+    stem = os.path.splitext(parts[-1])[0]
+    return stem.startswith("proof_") or stem.endswith("_proof")
+
 
 def _is_test_path(rel_path: str) -> bool:
     orig_name = os.path.basename(rel_path)

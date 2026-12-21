@@ -175,3 +175,41 @@ def test_fast_stale_check(tmp_path: Path, capsys) -> None:
     _git(tmp_path, "commit", "-m", "bump")
     assert cli.main(["check", str(tmp_path), "--fast"]) == 1
     assert "HEAD moved" in capsys.readouterr().err
+
+
+def test_auxiliary_docs_and_examples_do_not_pollute_budget_tree_or_hubs(tmp_path: Path) -> None:
+    from katopsis.renderer import render_markdown
+
+    pkg = tmp_path / "pkg"
+    docs = tmp_path / "docs"
+    docs_src = tmp_path / "docs_src"
+    pkg.mkdir()
+    docs.mkdir()
+    docs_src.mkdir()
+
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "core.py").write_text("def core_fn():\n    return 1\n", encoding="utf-8")
+    for i in range(9):
+        (pkg / f"mod_{i}.py").write_text(
+            f"def fn_{i}():\n    return {i}\n",
+            encoding="utf-8",
+        )
+    for i in range(80):
+        (docs / f"page_{i}.md").write_text(f"# Page {i}\n", encoding="utf-8")
+    for i in range(40):
+        (docs_src / f"tutorial_{i}.py").write_text(
+            "from pkg.core import core_fn\n\ndef demo():\n    return core_fn()\n",
+            encoding="utf-8",
+        )
+
+    cmap = scan_codebase(ScanConfig(root=tmp_path, budget_tokens=10_000, include_git=False, use_cache=False))
+    md = render_markdown(cmap)
+
+    assert cmap.detail_tier == "full"
+    by_rel = {f.rel_path: f for f in cmap.files}
+    assert by_rel["pkg/core.py"].in_degree == 0
+    assert "docs_src" not in [src for src, _, _ in cmap.layer_edges]
+    assert "docs_src/tutorial_0.py" not in cmap.health.orphan_files
+    assert "docs/ [docs/examples:" in md
+    assert "docs_src/ [docs/examples:" in md
+    assert "**`docs_src/" not in md

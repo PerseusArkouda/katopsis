@@ -167,3 +167,83 @@ def test_window_size_persistence_and_clamping(tmp_path: Path) -> None:
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_per_project_prefs_persistence(tmp_path: Path) -> None:
+    from katopsis.storage import record_project_prefs
+
+    proj_a = tmp_path / "proj_a"
+    proj_b = tmp_path / "proj_b"
+    proj_a.mkdir()
+    proj_b.mkdir()
+    (proj_a / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (proj_b / "b.py").write_text("y = 2\n", encoding="utf-8")
+
+    state_file = get_data_dir() / "state.json"
+    record_project_prefs(
+        proj_a,
+        budget=6000,
+        ignores="*.gen.ts",
+        include_git=False,
+        focus="auth",
+        state_path=state_file,
+    )
+    record_project_prefs(
+        proj_b,
+        budget=99999,  # clamps to 30000
+        ignores="",
+        include_git=True,
+        focus="",
+        state_path=state_file,
+    )
+    loaded = load_state(state_file)
+    prefs = loaded["project_prefs"]
+    assert prefs[str(proj_a.resolve())] == {
+        "budget": 6000,
+        "ignores": "*.gen.ts",
+        "include_git": False,
+        "focus": "auth",
+    }
+    assert prefs[str(proj_b.resolve())]["budget"] == 30000
+
+    # Verify /api/scan saves prefs and /api/info returns them
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server._make_handler(proj_a))
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("GET", "/")
+        token = _extract_token(conn.getresponse().read().decode("utf-8"))
+        headers = {"X-Katopsis-Token": token, "Content-Type": "application/json"}
+
+        conn.request(
+            "POST",
+            "/api/scan",
+            body=json.dumps(
+                {
+                    "path": str(proj_a),
+                    "budget": 20000,
+                    "ignores": "legacy/*",
+                    "include_git": False,
+                    "focus": "a.py",
+                }
+            ),
+            headers=headers,
+        )
+        scan_data = json.loads(conn.getresponse().read().decode("utf-8"))
+        assert scan_data["ok"] is True
+        saved_a = scan_data["project_prefs"][str(proj_a.resolve())]
+        assert saved_a == {
+            "budget": 20000,
+            "ignores": "legacy/*",
+            "include_git": False,
+            "focus": "a.py",
+        }
+
+        conn.request("GET", "/api/info", headers={"X-Katopsis-Token": token})
+        info = json.loads(conn.getresponse().read().decode("utf-8"))
+        assert info["project_prefs"][str(proj_a.resolve())]["budget"] == 20000
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

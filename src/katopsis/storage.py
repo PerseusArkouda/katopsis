@@ -10,12 +10,15 @@ from pathlib import Path
 from typing import Any
 
 MAX_RECENT_PATHS = 5
+MAX_PROJECT_PREFS = 25
 DEFAULT_WINDOW_WIDTH = 1280
 DEFAULT_WINDOW_HEIGHT = 820
 _MIN_WIN_W = 720
 _MAX_WIN_W = 3840
 _MIN_WIN_H = 540
 _MAX_WIN_H = 2160
+_MIN_BUDGET = 2_000
+_MAX_BUDGET = 30_000
 _STATE_LOCK = threading.RLock()
 
 
@@ -40,6 +43,72 @@ def get_data_dir() -> Path:
 def get_state_path() -> Path:
     return get_data_dir() / "state.json"
 
+
+
+def _normalize_project_prefs(raw: Any) -> dict[str, dict[str, Any]]:
+    if not isinstance(raw, dict):
+        return {}
+    normalized: dict[str, dict[str, Any]] = {}
+    for key, val in raw.items():
+        if not isinstance(key, str) or not isinstance(val, dict):
+            continue
+        cleaned_key = key.strip()
+        if not cleaned_key:
+            continue
+        raw_budget = val.get("budget", 10_000)
+        if isinstance(raw_budget, int) and not isinstance(raw_budget, bool):
+            budget = max(_MIN_BUDGET, min(_MAX_BUDGET, raw_budget))
+        else:
+            budget = 10_000
+        ignores = val.get("ignores")
+        ignores_str = ignores.strip()[:500] if isinstance(ignores, str) else ""
+        include_git = bool(val.get("include_git", True))
+        focus = val.get("focus")
+        focus_str = focus.strip()[:300] if isinstance(focus, str) else ""
+        normalized[cleaned_key] = {
+            "budget": budget,
+            "ignores": ignores_str,
+            "include_git": include_git,
+            "focus": focus_str,
+        }
+    if len(normalized) > MAX_PROJECT_PREFS:
+        keys = list(normalized.keys())[-MAX_PROJECT_PREFS:]
+        normalized = {k: normalized[k] for k in keys}
+    return normalized
+
+
+_VALID_BENCH_RUNNERS: frozenset[str] = frozenset(
+    {"gemini", "openai", "anthropic", "agy-cli", "claude-cli", "codex-cli", "mock"}
+)
+
+
+def _normalize_bench_prefs(raw: Any) -> dict[str, Any]:
+    """Normalize persisted Benchmark UI preferences (never stores raw API keys)."""
+    if not isinstance(raw, dict):
+        return {}
+    runner = raw.get("runner")
+    runner_str = runner.strip().lower() if isinstance(runner, str) else ""
+    if runner_str not in _VALID_BENCH_RUNNERS:
+        return {}
+    model = raw.get("model")
+    model_str = model.strip()[:200] if isinstance(model, str) else ""
+    base_url = raw.get("base_url")
+    base_url_str = base_url.strip()[:300] if isinstance(base_url, str) else ""
+    raw_runs = raw.get("runs", 1)
+    if isinstance(raw_runs, int) and not isinstance(raw_runs, bool):
+        runs = max(1, min(5, raw_runs))
+    else:
+        runs = 1
+    return {
+        "runner": runner_str,
+        "model": model_str,
+        "base_url": base_url_str,
+        "runs": runs,
+        "use_focus": bool(raw.get("use_focus", False)),
+        "use_cache": bool(raw.get("use_cache", False)),
+        "isolate_cli_map": bool(raw.get("isolate_cli_map", True)),
+        "remember_key": bool(raw.get("remember_key", True)),
+    }
 
 
 def _normalize_state(raw: Any) -> dict[str, Any]:
@@ -80,6 +149,14 @@ def _normalize_state(raw: Any) -> dict[str, Any]:
         result["window_width"] = max(_MIN_WIN_W, min(_MAX_WIN_W, win_w))
         result["window_height"] = max(_MIN_WIN_H, min(_MAX_WIN_H, win_h))
 
+    project_prefs = _normalize_project_prefs(raw.get("project_prefs"))
+    if project_prefs:
+        result["project_prefs"] = project_prefs
+
+    bench_prefs = _normalize_bench_prefs(raw.get("bench_prefs"))
+    if bench_prefs:
+        result["bench_prefs"] = bench_prefs
+
     return result
 
 
@@ -119,7 +196,15 @@ def save_state(patch: dict[str, Any], state_path: Path | None = None) -> dict[st
     with _STATE_LOCK:
         current = load_state(path)
         merged = dict(current)
-        for key in ("lang", "last_project", "recent_paths", "window_width", "window_height"):
+        for key in (
+            "lang",
+            "last_project",
+            "recent_paths",
+            "window_width",
+            "window_height",
+            "project_prefs",
+            "bench_prefs",
+        ):
             if key in patch:
                 merged[key] = patch[key]
         normalized = _normalize_state(merged)
@@ -159,6 +244,33 @@ def record_scanned_project(project_path: Path, state_path: Path | None = None) -
             {"last_project": resolved, "recent_paths": recents},
             state_path=state_path,
         )
+
+
+def record_project_prefs(
+    project_path: Path,
+    *,
+    budget: int = 10_000,
+    ignores: str = "",
+    include_git: bool = True,
+    focus: str = "",
+    state_path: Path | None = None,
+) -> dict[str, Any]:
+    """Persist per-project scan preferences (budget, ignores, include_git, focus)."""
+    resolved = str(project_path.resolve())
+    with _STATE_LOCK:
+        current = load_state(state_path)
+        prefs = dict(current.get("project_prefs") or {})
+        prefs.pop(resolved, None)
+        prefs[resolved] = {
+            "budget": budget,
+            "ignores": ignores,
+            "include_git": include_git,
+            "focus": focus,
+        }
+        if len(prefs) > MAX_PROJECT_PREFS:
+            keys = list(prefs.keys())[-MAX_PROJECT_PREFS:]
+            prefs = {k: prefs[k] for k in keys}
+        return save_state({"project_prefs": prefs}, state_path=state_path)
 
 
 def cleanup_legacy_app_profiles(

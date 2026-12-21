@@ -7,7 +7,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from katopsis.discovery import IGNORED_DIRS
+from katopsis.discovery import IGNORED_DIRS, is_auxiliary_path
 from katopsis.models import FileRecord, GitContext
 
 _STRIP_EXTS: tuple[str, ...] = (
@@ -19,22 +19,18 @@ _NON_SOURCE_TOP_DIRS: frozenset[str] = frozenset(
     {"test", "tests", "__tests__", "spec", "specs", "docs", "doc", "examples", "scripts", "benchmarks"}
 )
 
-_NON_PROD_IMPORTER_DIRS: frozenset[str] = frozenset(
-    {"test", "tests", "__tests__", "spec", "specs", "e2e", "proof", "proofs", "benchmarks", "examples"}
+_TEST_ONLY_IMPORTER_DIRS: frozenset[str] = frozenset(
+    {"test", "tests", "__tests__", "spec", "specs", "e2e"}
 )
 
 _VERSIONED_FILE_RE = re.compile(r"^(.+?)[-_.]v(\d+)(\.[^./]+)$", re.IGNORECASE)
 
 
 def _is_non_prod_importer(rec: FileRecord) -> bool:
-    if rec.is_test:
+    if rec.is_test or is_auxiliary_path(rec.rel_path):
         return True
     parts = rec.rel_path.lower().split("/")
-    if any(p in _NON_PROD_IMPORTER_DIRS for p in parts[:-1]):
-        return True
-    name = parts[-1]
-    stem = os.path.splitext(name)[0]
-    return stem.startswith("proof_") or stem.endswith("_proof")
+    return any(p in _TEST_ONLY_IMPORTER_DIRS for p in parts[:-1])
 
 
 def _classify_versioned_siblings(files: list[FileRecord]) -> tuple[set[str], set[str]]:
@@ -514,6 +510,7 @@ def build_dependency_graph(
             + version_adj
             + (0.5 if f.role in {"core", "models", "routes"} else 0.0)
             - (3.5 if f.is_test else 0.0)
+            - (2.5 if is_auxiliary_path(f.rel_path) else 0.0)
             - (2.0 if f.is_generated else 0.0)
             - (1.5 if f.is_config or f.language == "Markdown" else 0.0)
         )
@@ -521,18 +518,25 @@ def build_dependency_graph(
 
     edges = sorted(edges_set)
 
-    # Top hub files (non-test, non-generated files with highest in_degree, tie-break by centrality & path)
+    # Top hub files (non-test, non-generated, non-auxiliary files with highest in_degree)
     hub_candidates = [
-        f for f in files if not f.is_test and not f.is_generated and f.in_degree > 0
+        f
+        for f in files
+        if not f.is_test
+        and not f.is_generated
+        and not is_auxiliary_path(f.rel_path)
+        and f.in_degree > 0
     ]
     hub_candidates.sort(key=lambda f: (-f.in_degree, -f.centrality, f.rel_path))
     hub_files = [f.rel_path for f in hub_candidates[:12]]
 
-    # Layer-to-layer aggregated flow (production code only, excluding test files)
-    test_paths = {f.rel_path for f in files if f.is_test}
+    # Layer-to-layer aggregated flow (production code only, excluding test and auxiliary files)
+    excluded_layer_paths = {
+        f.rel_path for f in files if f.is_test or is_auxiliary_path(f.rel_path)
+    }
     layer_counter: Counter[tuple[str, str]] = Counter()
     for src, dst in edges:
-        if src in test_paths or dst in test_paths:
+        if src in excluded_layer_paths or dst in excluded_layer_paths:
             continue
         l_src = _layer_key(src)
         l_dst = _layer_key(dst)

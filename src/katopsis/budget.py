@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
+
+from katopsis.discovery import is_auxiliary_path
 
 
 @dataclass(frozen=True)
@@ -21,6 +24,19 @@ class BudgetPlan:
 def estimate_tokens(text: str) -> int:
     """Deterministic ~4 chars/token approximation for LLM context budgeting."""
     return max(1, (len(text) + 3) // 4)
+
+
+def count_effective_files(files: list[Any]) -> int:
+    """Count production source files so docs/examples/tests do not degrade detail_tier."""
+    count = sum(
+        1
+        for f in files
+        if not f.is_test
+        and not f.is_config
+        and f.language != "Markdown"
+        and not is_auxiliary_path(f.rel_path)
+    )
+    return count if count > 0 else len(files)
 
 
 def compute_budget_plan(total_files: int, budget_tokens: int) -> BudgetPlan:

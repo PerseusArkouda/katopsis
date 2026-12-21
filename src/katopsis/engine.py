@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from katopsis.budget import compute_budget_plan
+from katopsis.budget import compute_budget_plan, count_effective_files
 from katopsis.cache import (
     cache_entry_to_models,
     cache_entry_to_record,
@@ -13,7 +13,7 @@ from katopsis.cache import (
     record_to_cache_entry,
     save_repo_cache,
 )
-from katopsis.discovery import discover_files_detailed
+from katopsis.discovery import discover_files_detailed, is_auxiliary_path
 from katopsis.extractors import extract_file
 from katopsis.git_info import collect_git_context
 from katopsis.graph import build_dependency_graph
@@ -94,7 +94,11 @@ def scan_codebase(config: ScanConfig) -> CodebaseMap:
                     text = Path(item.abs_path).read_text(encoding="utf-8", errors="replace")
                 except OSError:
                     text = ""
-            models = [] if item.is_test else extract_data_models(text, item.rel_path, item.language)
+            models = (
+                []
+                if item.is_test or is_auxiliary_path(item.rel_path)
+                else extract_data_models(text, item.rel_path, item.language)
+            )
             return rec, models
 
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
@@ -124,7 +128,7 @@ def scan_codebase(config: ScanConfig) -> CodebaseMap:
 
     total_files = len(file_records)
     total_loc = sum(f.loc for f in file_records)
-    plan = compute_budget_plan(total_files, config.budget_tokens)
+    plan = compute_budget_plan(count_effective_files(file_records), config.budget_tokens)
 
     cmap = CodebaseMap(
         repo_name=root.name,

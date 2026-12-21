@@ -34,27 +34,47 @@ def find_agent_instruction_file(root: Path) -> Path:
     return resolved / "AGENTS.md"
 
 
-def ensure_agent_instruction(root: Path, target_file: Path | None = None) -> tuple[Path, str]:
+def format_agent_rules(command: str = "katopsis") -> str:
+    """Return a concise, ready-to-paste Katopsis agent playbook."""
+    cmd = command.strip() or "katopsis"
+    if " " in cmd and not (cmd.startswith('"') and cmd.endswith('"')):
+        cmd = f'"{cmd}"'
+    return (
+        "## Codebase Map (Katopsis)\n\n"
+        "- Read `AI_CODEBASE_MAP.md` first. It is deterministically generated from disk: "
+        "answer architecture, entry-point, route, symbol, and dependency questions directly from it, "
+        "and open source files only when line-level implementation details are needed.\n"
+        "- For deep work on a specific feature, symbol, or module (especially on large repos), "
+        f"fetch an on-demand focused slice instead of scanning dozens of files: `{cmd} scan . --focus <term> --hops 2 --stdout`.\n"
+        f"- For recent changes or PR reviews, run `{cmd} diff . --stdout` (and `{cmd} check .` to verify map freshness).\n"
+        f"- After structural changes or before committing, refresh the map with `{cmd} scan .`.\n"
+    )
+
+
+def ensure_agent_instruction(
+    root: Path,
+    target_file: Path | None = None,
+    *,
+    command: str = "katopsis",
+) -> tuple[Path, str]:
     """Safely ensure the AI agent instruction file references AI_CODEBASE_MAP.md."""
     resolved = root.resolve()
     path = target_file.resolve() if target_file is not None else find_agent_instruction_file(resolved)
     if path.is_symlink():
         raise PermissionError(f"Refusing to modify symbolic link: {path}")
 
+    section = format_agent_rules(command)
     if path.is_file():
         existing = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
         if "ai_codebase_map.md" in existing.lower():
             return path, "already_present"
         trimmed = existing.rstrip("\n")
-        if trimmed:
-            content = f"{trimmed}\n\n## Codebase Map\n\n- {AGENT_RULE_LINE}\n"
-        else:
-            content = f"## Codebase Map\n\n- {AGENT_RULE_LINE}\n"
+        content = f"{trimmed}\n\n{section}" if trimmed else section
         path.write_text(content, encoding="utf-8", newline="\n")
         return path, "updated"
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    content = f"# Agent Instructions\n\n## Codebase Map\n\n- {AGENT_RULE_LINE}\n"
+    content = f"# Agent Instructions\n\n{section}"
     path.write_text(content, encoding="utf-8", newline="\n")
     return path, "created"
 

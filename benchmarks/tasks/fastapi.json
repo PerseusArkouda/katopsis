@@ -1,0 +1,76 @@
+{
+  "name": "FastAPI Task Pack",
+  "description": "Realistic architecture, request-routing trace, dependency-injection, and OpenAPI tasks for tiangolo/fastapi.",
+  "tasks": [
+    {
+      "id": "trace_route_registration_to_openapi",
+      "category": "end_to_end_trace",
+      "prompt": "Trace how registering a GET route on a FastAPI app flows through the router to generate the OpenAPI schema output.",
+      "focus": "openapi",
+      "hops": 2,
+      "expected_files": [
+        "fastapi/applications.py",
+        "fastapi/routing.py",
+        "fastapi/openapi/utils.py"
+      ],
+      "expected_symbols": [
+        "FastAPI",
+        "APIRouter",
+        "get_openapi"
+      ],
+      "expected_keywords": [],
+      "min_score": 0.8
+    },
+    {
+      "id": "blast_radius_routing_dependant",
+      "category": "blast_radius",
+      "prompt": "Where are request dependencies analyzed and solved at runtime for a route handler, and which core files coordinate that flow?",
+      "focus": "dependencies",
+      "hops": 1,
+      "expected_files": [
+        "fastapi/dependencies/utils.py",
+        "fastapi/routing.py"
+      ],
+      "expected_symbols": [
+        "get_dependant",
+        "solve_dependencies"
+      ],
+      "expected_keywords": [],
+      "min_score": 0.8
+    },
+    {
+      "id": "localize_depends_marker",
+      "category": "bug_localization",
+      "prompt": "Where is the Depends() parameter marker defined and how does the application distinguish dependency injection parameters from regular query/body fields?",
+      "focus": "Depends",
+      "hops": 1,
+      "expected_files": [
+        "fastapi/params.py",
+        "fastapi/dependencies/utils.py"
+      ],
+      "expected_symbols": [
+        "Depends"
+      ],
+      "expected_keywords": [],
+      "min_score": 0.8
+    },
+    {
+      "id": "onboarding_fastapi_core",
+      "category": "onboarding",
+      "prompt": "Identify the primary public entry-point modules for creating a FastAPI application, declaring routes, and configuring dependency injection.",
+      "focus": "",
+      "hops": 1,
+      "expected_files": [
+        "fastapi/__init__.py",
+        "fastapi/applications.py",
+        "fastapi/routing.py"
+      ],
+      "expected_symbols": [
+        "FastAPI",
+        "APIRouter"
+      ],
+      "expected_keywords": [],
+      "min_score": 0.8
+    }
+  ]
+}

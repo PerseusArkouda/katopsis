@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,21 +18,32 @@ from typing import Any
 from urllib.parse import urlparse
 
 from katopsis import __version__
+from katopsis.benchmark.harness import run_benchmark
+from katopsis.benchmark.runners import build_runner, list_provider_models
+from katopsis.benchmark.task_gen import generate_auto_tasks
 from katopsis.budget import estimate_tokens
 from katopsis.engine import ScanConfig, scan_codebase
 from katopsis.hooks import (
     get_hook_status,
     install_pre_commit_hook,
+    resolve_katopsis_executable,
     uninstall_pre_commit_hook,
 )
-from katopsis.i18n import get_primary_user_locales_dir, load_locales
-from katopsis.onboarding import init_project
+from katopsis.i18n import get_primary_user_locales_dir, load_locales, save_user_locale
+from katopsis.onboarding import format_agent_rules, init_project
 from katopsis.renderer import render_json, render_markdown
+from katopsis.secrets_store import (
+    delete_api_key,
+    list_saved_providers,
+    load_api_key,
+    save_api_key,
+)
 from katopsis.storage import (
     cleanup_legacy_app_profiles,
     get_data_dir,
     get_window_size,
     load_state,
+    record_project_prefs,
     record_scanned_project,
     save_state,
 )
@@ -227,6 +239,63 @@ def _make_handler(
     scanned_lock = threading.Lock()
     shutdown_lock = threading.Lock()
     shutdown_timer: list[threading.Timer | None] = [None]
+    bench_lock = threading.Lock()
+    bench_cancel = threading.Event()
+    bench_session_keys: dict[str, str] = {}
+    bench_state: dict[str, Any] = {
+        "status": "idle",
+        "job_id": "",
+        "repo_path": "",
+        "repo_name": "",
+        "runner": "",
+        "model": "",
+        "step": 0,
+        "total_steps": 0,
+        "percent": 0,
+        "current_task": "",
+        "current_arm": "",
+        "current_message": "",
+        "started_at": 0.0,
+        "elapsed_ms": 0.0,
+        "log": [],
+        "error": "",
+        "report": None,
+        "markdown": "",
+        "anonymized_report": None,
+        "anonymized_markdown": "",
+    }
+    _valid_bench_runners = frozenset(
+        {"gemini", "openai", "anthropic", "agy-cli", "claude-cli", "codex-cli", "mock"}
+    )
+    _api_runner_env = {
+        "gemini": "GEMINI_API_KEY",
+        "openai": "OPENAI_API_KEY",
+        "anthropic": "ANTHROPIC_API_KEY",
+    }
+
+    def _env_api_keys_status() -> dict[str, bool]:
+        return {
+            name: bool(os.environ.get(env_name, "").strip())
+            for name, env_name in _api_runner_env.items()
+        }
+
+    def _public_bench_snapshot() -> dict[str, Any]:
+        with bench_lock:
+            snap = dict(bench_state)
+            snap["log"] = list(bench_state["log"])
+            if snap["status"] == "running" and snap["started_at"]:
+                snap["elapsed_ms"] = round((time.perf_counter() - float(snap["started_at"])) * 1000.0, 1)
+        snap.pop("started_at", None)
+        snap["env_keys"] = _env_api_keys_status()
+        snap["saved_keys"] = list_saved_providers()
+        return snap
+
+    def _append_bench_log(line: str) -> None:
+        with bench_lock:
+            logs = bench_state["log"]
+            logs.append(line)
+            if len(logs) > 80:
+                del logs[:-80]
 
     def _safe_hook_status(target_dir: Path) -> dict[str, Any]:
         try:
@@ -375,6 +444,7 @@ def _make_handler(
                 if last_proj and not Path(last_proj).is_dir():
                     last_proj = ""
                 win_w, win_h = get_window_size(persisted)
+                cli_cmd = resolve_katopsis_executable()
                 self._send_json(
                     {
                         "version": __version__,
@@ -387,6 +457,11 @@ def _make_handler(
                         "app_window": auto_shutdown,
                         "window_width": win_w,
                         "window_height": win_h,
+                        "project_prefs": persisted.get("project_prefs", {}),
+                        "bench_prefs": persisted.get("bench_prefs", {}),
+                        "saved_keys": list_saved_providers(),
+                        "cli_command": cli_cmd,
+                        "agent_rules_snippet": format_agent_rules(cli_cmd),
                     }
                 )
                 return
@@ -405,6 +480,11 @@ def _make_handler(
                         "user_locales_dir": str(get_primary_user_locales_dir()),
                     }
                 )
+                return
+            if parsed.path == "/api/benchmark/status":
+                if not self._authorize_api():
+                    return
+                self._send_json({"ok": True, **_public_bench_snapshot()})
                 return
             if parsed.path == "/api/check-update":
                 if not self._authorize_api():
@@ -447,10 +527,343 @@ def _make_handler(
                 self._send_json({"ok": True, **updated})
                 return
 
+            if parsed.path == "/api/locales":
+                raw_json = str(body.get("json_text") or "").strip()
+                if not raw_json:
+                    self._send_json(
+                        {"ok": False, "error": "Please paste a locale JSON object first."},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                try:
+                    code, saved_path = save_user_locale(raw_json)
+                    self._send_json(
+                        {
+                            "ok": True,
+                            "code": code,
+                            "saved_to": str(saved_path),
+                            "locales": load_locales(),
+                        }
+                    )
+                except (ValueError, TypeError, PermissionError, OSError) as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if parsed.path == "/api/benchmark/clear-key":
+                runner_name = str(body.get("runner") or "").strip().lower()
+                if runner_name not in _api_runner_env:
+                    self._send_json(
+                        {"ok": False, "error": f"Unsupported API provider: {runner_name}"},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                with bench_lock:
+                    bench_session_keys.pop(runner_name, None)
+                delete_api_key(runner_name)
+                self._send_json({"ok": True, "saved_keys": list_saved_providers()})
+                return
+
+            if parsed.path == "/api/benchmark/models":
+                runner_name = str(body.get("runner") or "gemini").strip().lower()
+                if runner_name not in _valid_bench_runners:
+                    self._send_json(
+                        {"ok": False, "connected": False, "error": f"Unsupported runner: {runner_name}"},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                base_url_val = str(body.get("base_url") or "").strip()
+                use_saved = bool(body.get("use_saved_session_key", True))
+                remember_key = bool(body.get("remember_key", True))
+                key_val = str(body.get("api_key") or "").strip()
+                if runner_name in _api_runner_env:
+                    if not key_val and use_saved:
+                        with bench_lock:
+                            key_val = bench_session_keys.get(runner_name, "")
+                        if not key_val:
+                            key_val = load_api_key(runner_name)
+                    if not key_val:
+                        self._send_json(
+                            {"ok": False, "connected": False, "error": "Please enter an API key first."},
+                            status=HTTPStatus.BAD_REQUEST,
+                        )
+                        return
+                try:
+                    models = list_provider_models(runner_name, api_key=key_val, base_url=base_url_val)
+                    if runner_name in _api_runner_env:
+                        with bench_lock:
+                            bench_session_keys[runner_name] = key_val
+                        if remember_key:
+                            save_api_key(runner_name, key_val)
+                        else:
+                            delete_api_key(runner_name)
+                    existing_prefs = load_state().get("bench_prefs", {})
+                    if not isinstance(existing_prefs, dict):
+                        existing_prefs = {}
+                    same_runner = existing_prefs.get("runner") == runner_name
+                    save_state(
+                        {
+                            "bench_prefs": {
+                                **existing_prefs,
+                                "runner": runner_name,
+                                "model": existing_prefs.get("model", "") if same_runner else "",
+                                "base_url": base_url_val,
+                                "remember_key": remember_key,
+                            }
+                        }
+                    )
+                    self._send_json(
+                        {
+                            "ok": True,
+                            "connected": True,
+                            "runner": runner_name,
+                            "models": models,
+                            "saved_keys": list_saved_providers(),
+                        }
+                    )
+                except (ValueError, RuntimeError, OSError) as exc:
+                    if runner_name in _api_runner_env:
+                        with bench_lock:
+                            bench_session_keys.pop(runner_name, None)
+                    self._send_json(
+                        {"ok": False, "connected": False, "error": str(exc)},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                return
+
+            if parsed.path == "/api/benchmark/cancel":
+                with bench_lock:
+                    was_running = bench_state["status"] == "running"
+                    if was_running:
+                        bench_state["current_message"] = "Cancelling after current call..."
+                if was_running:
+                    bench_cancel.set()
+                self._send_json({"ok": True, "status": "cancelling" if was_running else bench_state["status"]})
+                return
+
+            if parsed.path == "/api/benchmark/start":
+                raw_path = str(body.get("path") or "").strip()
+                if not raw_path:
+                    self._send_json(
+                        {"ok": False, "error": "Please select a project folder first."},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                target_dir = Path(raw_path).expanduser().resolve()
+                if not target_dir.is_dir():
+                    self._send_json(
+                        {"ok": False, "error": f"Directory not found: {target_dir}"},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                runner_name = str(body.get("runner") or "gemini").strip().lower()
+                if runner_name not in _valid_bench_runners:
+                    self._send_json(
+                        {"ok": False, "error": f"Unsupported runner: {runner_name}"},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                api_key_in_mem = str(body.get("api_key") or "").strip()
+                if not api_key_in_mem and runner_name in _api_runner_env:
+                    with bench_lock:
+                        api_key_in_mem = bench_session_keys.get(runner_name, "")
+                    if not api_key_in_mem:
+                        api_key_in_mem = load_api_key(runner_name)
+                env_var = _api_runner_env.get(runner_name)
+                if env_var and not api_key_in_mem and not os.environ.get(env_var, "").strip():
+                    self._send_json(
+                        {"ok": False, "error": "Please enter an API key and click Connect first."},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                try:
+                    raw_runs = body.get("runs")
+                    runs_val = max(1, min(5, 1 if raw_runs in (None, "") else int(raw_runs)))
+                    raw_budget = body.get("budget")
+                    budget_val = max(1000, min(50_000, 10_000 if raw_budget in (None, "") else int(raw_budget)))
+                except (TypeError, ValueError):
+                    self._send_json(
+                        {"ok": False, "error": "Invalid numeric benchmark parameter."},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                model_val = str(body.get("model") or "").strip()
+                base_url_val = str(body.get("base_url") or "").strip()
+                use_focus_val = bool(body.get("use_focus", False))
+                use_cache_val = bool(body.get("use_cache", False))
+                isolate_map_val = bool(body.get("isolate_cli_map", False))
+                remember_key_val = bool(body.get("remember_key", True))
+                save_state(
+                    {
+                        "bench_prefs": {
+                            "runner": runner_name,
+                            "model": model_val,
+                            "base_url": base_url_val,
+                            "runs": runs_val,
+                            "use_focus": use_focus_val,
+                            "use_cache": use_cache_val,
+                            "isolate_cli_map": isolate_map_val,
+                            "remember_key": remember_key_val,
+                        }
+                    }
+                )
+                record_scanned_project(target_dir)
+
+                with bench_lock:
+                    if bench_state["status"] == "running":
+                        self._send_json(
+                            {"ok": False, "error": "A benchmark is already running."},
+                            status=HTTPStatus.CONFLICT,
+                        )
+                        return
+                    job_id = secrets.token_hex(6)
+                    bench_cancel.clear()
+                    bench_state.update(
+                        {
+                            "status": "running",
+                            "job_id": job_id,
+                            "repo_path": str(target_dir),
+                            "repo_name": target_dir.name,
+                            "runner": runner_name,
+                            "model": model_val,
+                            "step": 0,
+                            "total_steps": 0,
+                            "percent": 0,
+                            "current_task": "",
+                            "current_arm": "",
+                            "current_message": "Scanning repository & generating ground-truth tasks...",
+                            "started_at": time.perf_counter(),
+                            "elapsed_ms": 0.0,
+                            "log": [f"Starting {runner_name} benchmark on {target_dir.name}..."],
+                            "error": "",
+                            "report": None,
+                            "markdown": "",
+                            "anonymized_report": None,
+                            "anonymized_markdown": "",
+                        }
+                    )
+
+                def _on_progress(event: dict[str, Any]) -> None:
+                    kind = event.get("event")
+                    with bench_lock:
+                        if bench_state["job_id"] != job_id:
+                            return
+                        if "step" in event:
+                            bench_state["step"] = int(event["step"])
+                        if "total_steps" in event:
+                            bench_state["total_steps"] = int(event["total_steps"])
+                        if "percent" in event:
+                            bench_state["percent"] = int(event["percent"])
+                        if kind == "start":
+                            model_lbl = event.get("model") or "default"
+                            bench_state["model"] = str(model_lbl)
+                            bench_state["current_message"] = (
+                                f"Running {event['task_count']} tasks x {event['runs']} run(s) "
+                                f"({event['total_steps']} steps) via {event['runner']} / {model_lbl}"
+                            )
+                        elif kind == "step_start":
+                            arm_lbl = "Arm A (Naked)" if event.get("arm") == "naked" else "Arm B (Katopsis)"
+                            bench_state["current_task"] = str(event.get("task_id") or "")
+                            bench_state["current_arm"] = str(event.get("arm") or "")
+                            bench_state["current_message"] = (
+                                f"Step {event['step']}/{event['total_steps']}: {event['task_id']} - {arm_lbl}"
+                            )
+                        elif kind == "step_done":
+                            arm_lbl = "Arm A (Naked)" if event.get("arm") == "naked" else "Arm B (Katopsis)"
+                            err_suffix = f" | ERROR: {str(event['error'])[:80]}" if event.get("error") else ""
+                            prep_suffix = (
+                                f" (prep {event['prep_time_ms']:.0f}ms)"
+                                if event.get("arm") == "katopsis"
+                                else ""
+                            )
+                            bench_state["log"].append(
+                                f"[{event['step']}/{event['total_steps']}] {event['task_id']} | {arm_lbl}: "
+                                f"{event['wall_ms']:,.0f}ms{prep_suffix}, "
+                                f"{event['total_tokens']:,} tok ({event['uncached_tokens']:,} uncached), "
+                                f"{event['tool_calls']} tools, score {event['score']:.2f}{err_suffix}"
+                            )
+                            if len(bench_state["log"]) > 80:
+                                del bench_state["log"][:-80]
+
+                def _worker(secret_key: str) -> None:
+                    try:
+                        cmap = scan_codebase(
+                            ScanConfig(
+                                root=target_dir,
+                                budget_tokens=budget_val,
+                                include_git=False,
+                                use_cache=use_cache_val,
+                            )
+                        )
+                        tasks = generate_auto_tasks(cmap)
+                        if not tasks:
+                            raise RuntimeError("Could not generate any benchmark tasks for this repository.")
+                        _append_bench_log(
+                            f"Generated {len(tasks)} grounded tasks: " + ", ".join(t.id for t in tasks)
+                        )
+                        runner_obj = build_runner(
+                            runner_name,
+                            model=model_val,
+                            base_url=base_url_val,
+                            api_key=secret_key,
+                        )
+                        bundle = run_benchmark(
+                            repo=target_dir,
+                            tasks=tasks,
+                            runner=runner_obj,
+                            runs=runs_val,
+                            budget_tokens=budget_val,
+                            use_cache=use_cache_val,
+                            use_focus=use_focus_val,
+                            out_dir=None,
+                            progress_callback=_on_progress,
+                            cancel_event=bench_cancel,
+                            return_bundle=True,
+                            isolate_cli_map=isolate_map_val,
+                        )
+                        with bench_lock:
+                            if bench_state["job_id"] != job_id:
+                                return
+                            bench_state["elapsed_ms"] = round(
+                                (time.perf_counter() - float(bench_state["started_at"])) * 1000.0, 1
+                            )
+                            if bundle.get("cancelled"):
+                                bench_state["status"] = "cancelled"
+                                bench_state["current_message"] = "Benchmark cancelled."
+                                bench_state["log"].append("Cancelled by user.")
+                            else:
+                                bench_state["status"] = "done"
+                                bench_state["percent"] = 100
+                                bench_state["report"] = bundle["report"]
+                                bench_state["markdown"] = bundle["markdown"]
+                                bench_state["anonymized_report"] = bundle["anonymized_report"]
+                                bench_state["anonymized_markdown"] = bundle["anonymized_markdown"]
+                                verdict = bundle["report"]["overall"]["verdict"]
+                                bench_state["current_message"] = f"Complete: {verdict}"
+                                bench_state["log"].append(f"Benchmark complete - Verdict: {verdict}")
+                    except Exception as exc:  # noqa: BLE001
+                        with bench_lock:
+                            if bench_state["job_id"] != job_id:
+                                return
+                            bench_state["elapsed_ms"] = round(
+                                (time.perf_counter() - float(bench_state["started_at"])) * 1000.0, 1
+                            )
+                            bench_state["status"] = "error"
+                            bench_state["error"] = str(exc)
+                            bench_state["current_message"] = f"Error: {exc}"
+                            bench_state["log"].append(f"ERROR: {exc}")
+
+                worker = threading.Thread(target=_worker, args=(api_key_in_mem,), daemon=True)
+                api_key_in_mem = ""
+                worker.start()
+                self._send_json({"ok": True, "job_id": job_id}, status=HTTPStatus.ACCEPTED)
+                return
+
             if parsed.path == "/api/pick-folder":
                 fallback_dir = str(resolved_initial) if resolved_initial is not None else str(Path.home())
                 current = str(body.get("current_path") or fallback_dir)
                 picked = _pick_folder_dialog(current)
+                if picked and Path(picked).is_dir():
+                    record_scanned_project(Path(picked))
                 self._send_json({"path": picked})
                 return
 
@@ -488,7 +901,14 @@ def _make_handler(
                     )
                     with scanned_lock:
                         scanned_dirs.add(target_dir)
-                    updated_state = record_scanned_project(target_dir)
+                    record_scanned_project(target_dir)
+                    updated_state = record_project_prefs(
+                        target_dir,
+                        budget=budget,
+                        ignores=ignores_raw.strip(),
+                        include_git=include_git,
+                        focus=focus,
+                    )
                     md = render_markdown(cmap)
                     js = render_json(cmap)
                     self._send_json(
@@ -500,6 +920,7 @@ def _make_handler(
                             "data": cmap.to_dict(),
                             "recent_paths": updated_state["recent_paths"],
                             "last_project": updated_state["last_project"],
+                            "project_prefs": updated_state.get("project_prefs", {}),
                             "hook": _safe_hook_status(target_dir),
                         }
                     )

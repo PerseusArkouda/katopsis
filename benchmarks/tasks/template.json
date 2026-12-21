@@ -1,0 +1,74 @@
+{
+  "name": "Template Task Pack",
+  "description": "Replace placeholders with verified ground-truth file paths, symbols, and keywords from your repository.",
+  "tasks": [
+    {
+      "id": "trace_ui_to_storage",
+      "category": "end_to_end_trace",
+      "prompt": "Trace the code path from clicking the primary Save/Submit button in the frontend to the backend handler and database query or file write that persists the data.",
+      "focus": "save",
+      "hops": 2,
+      "expected_files": [
+        "src/frontend/app.js",
+        "src/backend/routes.py",
+        "src/backend/repository.py"
+      ],
+      "expected_symbols": [
+        "handleSave",
+        "save_record"
+      ],
+      "expected_keywords": [
+        "/api/save"
+      ],
+      "min_score": 0.8
+    },
+    {
+      "id": "blast_radius_core_model",
+      "category": "blast_radius",
+      "prompt": "Which modules directly depend on the core shared data-model module, and what would be the impact of changing its primary schema/class signature?",
+      "focus": "models",
+      "hops": 1,
+      "expected_files": [
+        "src/models.py",
+        "src/service.py"
+      ],
+      "expected_symbols": [
+        "PrimaryModel"
+      ],
+      "expected_keywords": [],
+      "min_score": 0.8
+    },
+    {
+      "id": "bug_localization_auth",
+      "category": "bug_localization",
+      "prompt": "Where is request authentication/validation enforced before executing state-changing actions, and which function rejects invalid requests?",
+      "focus": "auth",
+      "hops": 1,
+      "expected_files": [
+        "src/backend/auth.py"
+      ],
+      "expected_symbols": [
+        "verify_request"
+      ],
+      "expected_keywords": [
+        "403"
+      ],
+      "min_score": 0.8
+    },
+    {
+      "id": "onboarding_architecture",
+      "category": "onboarding",
+      "prompt": "Summarize the repository entry points, test/lint commands, and the main architectural layers and how they call each other.",
+      "focus": "",
+      "hops": 1,
+      "expected_files": [
+        "src/main.py"
+      ],
+      "expected_symbols": [],
+      "expected_keywords": [
+        "pytest"
+      ],
+      "min_score": 0.8
+    }
+  ]
+}

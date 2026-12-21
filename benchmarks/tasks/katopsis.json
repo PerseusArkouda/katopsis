@@ -1,0 +1,90 @@
+{
+  "name": "Katopsis Self-Benchmark Pack",
+  "description": "Verified ground-truth architecture, trace, blast-radius, and localization tasks on the Katopsis repository itself.",
+  "tasks": [
+    {
+      "id": "trace_ui_scan_to_pipeline",
+      "category": "end_to_end_trace",
+      "prompt": "Trace the full code path from triggering a scan in the local web UI to the backend HTTP route, core analysis pipeline, and Markdown rendering.",
+      "focus": "scan",
+      "hops": 2,
+      "expected_files": [
+        "src/katopsis/ui/static/app.js",
+        "src/katopsis/ui/server.py",
+        "src/katopsis/engine.py",
+        "src/katopsis/renderer.py"
+      ],
+      "expected_symbols": [
+        "scan_codebase",
+        "render_markdown"
+      ],
+      "expected_keywords": [
+        "/api/scan"
+      ],
+      "min_score": 0.8
+    },
+    {
+      "id": "blast_radius_models",
+      "category": "blast_radius",
+      "prompt": "Which central file defines the core scan dataclasses (FileRecord, CodebaseMap, RouteInfo) and which major pipeline modules import it?",
+      "focus": "models",
+      "hops": 1,
+      "expected_files": [
+        "src/katopsis/models.py",
+        "src/katopsis/engine.py",
+        "src/katopsis/renderer.py",
+        "src/katopsis/graph.py",
+        "src/katopsis/health.py"
+      ],
+      "expected_symbols": [
+        "CodebaseMap",
+        "FileRecord",
+        "RouteInfo"
+      ],
+      "expected_keywords": [],
+      "min_score": 0.8
+    },
+    {
+      "id": "localize_stale_and_hook_logic",
+      "category": "bug_localization",
+      "prompt": "Where are Git pre-commit hooks installed/checked and where is the incremental scan cache validated and stored?",
+      "focus": "hooks,cache",
+      "hops": 1,
+      "expected_files": [
+        "src/katopsis/hooks.py",
+        "src/katopsis/cache.py",
+        "src/katopsis/cli.py"
+      ],
+      "expected_symbols": [
+        "install_pre_commit_hook",
+        "get_hook_status",
+        "is_cache_hit",
+        "load_repo_cache"
+      ],
+      "expected_keywords": [],
+      "min_score": 0.8
+    },
+    {
+      "id": "onboarding_entrypoints_and_commands",
+      "category": "onboarding",
+      "prompt": "List the main entry points of Katopsis, its verified test and lint commands, and explain how the UI relates to the core package.",
+      "focus": "",
+      "hops": 1,
+      "expected_files": [
+        "src/katopsis/cli.py",
+        "src/katopsis/ui/server.py",
+        "src/katopsis/ui/static/app.js",
+        "pyproject.toml"
+      ],
+      "expected_symbols": [
+        "build_parser",
+        "run_ui"
+      ],
+      "expected_keywords": [
+        "pytest",
+        "ruff"
+      ],
+      "min_score": 0.8
+    }
+  ]
+}

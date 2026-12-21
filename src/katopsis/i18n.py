@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from katopsis.storage import get_data_dir
+
+_LOCALE_CODE_RE = re.compile(r"^[a-z]{2,8}(?:-[a-z0-9]{2,8})?$")
 
 _COMMON_LANG_NAMES: dict[str, str] = {
     "ar": "Arabic",
@@ -158,3 +163,73 @@ def resolve_ai_language(lang: str, locales: dict[str, dict[str, Any]] | None = N
         return f"{_COMMON_LANG_NAMES[lowered]} ({lowered})"
 
     return cleaned
+
+
+def save_user_locale(raw_json: str, *, user_dir: Path | None = None) -> tuple[str, Path]:
+    """Validate and atomically save a user-submitted locale JSON pack."""
+    try:
+        parsed = json.loads(raw_json)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON: {exc.msg} (line {exc.lineno}, col {exc.colno}).") from exc
+
+    if not isinstance(parsed, dict):
+        raise TypeError("Locale JSON must be an object mapping keys to strings.")
+
+    meta = parsed.get("_meta")
+    if not isinstance(meta, dict):
+        raise TypeError("Missing '_meta' object with 'code', 'name', and 'ai_language_name'.")
+
+    code = str(meta.get("code") or "").strip().lower()
+    if not _LOCALE_CODE_RE.fullmatch(code):
+        raise ValueError(
+            "Invalid or missing _meta.code (use e.g. 'de', 'es', 'fr', or 'pt-br')."
+        )
+
+    name = str(meta.get("name") or code.upper()).strip() or code.upper()
+    ai_name = str(meta.get("ai_language_name") or _COMMON_LANG_NAMES.get(code, name)).strip() or name
+
+    cleaned: dict[str, Any] = {
+        "_meta": {
+            "code": code,
+            "name": name,
+            "ai_language_name": ai_name,
+        }
+    }
+    string_count = 0
+    for k, v in parsed.items():
+        if k == "_meta":
+            continue
+        if isinstance(k, str) and isinstance(v, str):
+            cleaned[k] = v
+            string_count += 1
+
+    if string_count == 0:
+        raise ValueError("Locale JSON must contain at least one translated string entry.")
+
+    target_dir = user_dir if user_dir is not None else get_primary_user_locales_dir()
+    target_dir.mkdir(parents=True, exist_ok=True)
+    out_path = target_dir / f"{code}.json"
+    if out_path.is_symlink():
+        raise PermissionError(f"Refusing to overwrite symbolic link: {out_path}")
+
+    fd, tmp_name = tempfile.mkstemp(prefix=f"locale_{code}_", suffix=".tmp", dir=str(target_dir))
+    fh = None
+    try:
+        fh = os.fdopen(fd, "w", encoding="utf-8", newline="\n")
+        with fh:
+            json.dump(cleaned, fh, ensure_ascii=False, indent=2)
+            fh.write("\n")
+        os.replace(tmp_name, out_path)
+    except OSError:
+        if fh is None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+    return code, out_path

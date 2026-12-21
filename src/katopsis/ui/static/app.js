@@ -23,10 +23,28 @@ const state = {
   lang: "en",
   savedLang: "",
   recentPaths: [],
+  projectPrefs: {},
   userLocalesDir: "",
   appWindow: false,
   hook: { is_git_repo: false, installed: false, hook_path: "" },
+  agentRulesSnippet: "",
   selectedNode: "",
+  bench: {
+    status: "idle",
+    pollTimer: null,
+    envKeys: {},
+    savedKeys: {},
+    savedPrefs: {},
+    connected: false,
+    connectedRunner: "",
+    connState: "disconnected",
+    connError: "",
+    models: [],
+    report: null,
+    markdown: "",
+    anonReport: null,
+    anonMarkdown: "",
+  },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -71,6 +89,10 @@ function applyTranslations() {
     renderArchitecture(state.data);
     renderSymbols($("symbol-filter").value);
     renderHookStatus();
+  }
+  updateBenchRunnerUI();
+  if (state.bench.report) {
+    renderBenchmarkResults();
   }
 }
 
@@ -160,6 +182,30 @@ function removeRecentPath(path) {
   setRecentPaths(getRecentPaths().filter((p) => p !== path), true);
 }
 
+function applyProjectPrefs(projectPath) {
+  if (!projectPath) return;
+  const normalized = projectPath.trim();
+  const prefs =
+    (state.projectPrefs && state.projectPrefs[normalized]) ||
+    (state.projectPrefs && state.projectPrefs[normalized.replace(/[\\/]+$/, "")]) ||
+    null;
+
+  const budget = prefs && Number.isFinite(Number(prefs.budget)) ? Number(prefs.budget) : 10000;
+  const ignores = prefs && typeof prefs.ignores === "string" ? prefs.ignores : "";
+  const includeGit = prefs && typeof prefs.include_git === "boolean" ? prefs.include_git : true;
+  const focus = prefs && typeof prefs.focus === "string" ? prefs.focus : "";
+
+  $("budget-input").value = String(budget);
+  $("budget-val").textContent = budget.toLocaleString();
+  syncPresetButtons(budget);
+  if ($("ignores-input")) $("ignores-input").value = ignores;
+  if ($("git-input")) $("git-input").checked = includeGit;
+  if ($("focus-input")) $("focus-input").value = focus;
+  if ($("advanced-options")) {
+    $("advanced-options").open = Boolean(focus || ignores);
+  }
+}
+
 function renderRecentPaths() {
   const wrap = $("recent-wrap");
   const container = $("recent-list");
@@ -182,6 +228,7 @@ function renderRecentPaths() {
     openBtn.title = p;
     openBtn.addEventListener("click", () => {
       $("path-input").value = p;
+      applyProjectPrefs(p);
       runScan();
     });
 
@@ -817,6 +864,9 @@ async function runScan() {
     } else {
       saveRecentPath(state.data.root_path || path);
     }
+    if (payload.project_prefs && typeof payload.project_prefs === "object") {
+      state.projectPrefs = payload.project_prefs;
+    }
 
     $("md-output").textContent = state.markdown;
     $("json-output").textContent = state.jsonText;
@@ -858,19 +908,9 @@ async function runScan() {
   }
 }
 
-async function initLocales() {
-  try {
-    const res = await fetch("/api/locales", { headers: apiHeaders() });
-    const data = await res.json();
-    if (data.ok && data.locales) {
-      state.locales = data.locales;
-      state.userLocalesDir = data.user_locales_dir || "";
-    }
-  } catch {
-    state.locales = {};
-  }
-
+function populateLocaleSelect() {
   const select = $("lang-select");
+  if (!select) return;
   select.innerHTML = "";
   const codes = Object.keys(state.locales).sort((a, b) => {
     if (a === "en") return -1;
@@ -885,6 +925,21 @@ async function initLocales() {
     opt.textContent = meta.name;
     select.appendChild(opt);
   }
+}
+
+async function initLocales() {
+  try {
+    const res = await fetch("/api/locales", { headers: apiHeaders() });
+    const data = await res.json();
+    if (data.ok && data.locales) {
+      state.locales = data.locales;
+      state.userLocalesDir = data.user_locales_dir || "";
+    }
+  } catch {
+    state.locales = {};
+  }
+
+  populateLocaleSelect();
 
   const savedLang = state.savedLang || "";
 
@@ -897,7 +952,8 @@ async function initLocales() {
     state.lang = "en";
   }
 
-  select.value = state.lang;
+  const select = $("lang-select");
+  if (select) select.value = state.lang;
   if ($("locales-dir-box")) {
     $("locales-dir-box").textContent = state.userLocalesDir || "~/.katopsis/locales";
   }
@@ -920,11 +976,16 @@ async function init() {
   state.appWindow = Boolean(info.app_window);
   state.savedLang = info.lang || "";
   state.recentPaths = Array.isArray(info.recent_paths) ? info.recent_paths : [];
+  state.projectPrefs = (info.project_prefs && typeof info.project_prefs === "object") ? info.project_prefs : {};
+  state.bench.savedPrefs = (info.bench_prefs && typeof info.bench_prefs === "object") ? info.bench_prefs : {};
+  state.bench.savedKeys = (info.saved_keys && typeof info.saved_keys === "object") ? info.saved_keys : {};
+  state.agentRulesSnippet = info.agent_rules_snippet || "";
 
   await migrateLegacyLocalStorage();
 
   const startPath = info.initial_path || info.last_project || "";
   $("path-input").value = startPath;
+  if (startPath) applyProjectPrefs(startPath);
 
   await initLocales();
 
@@ -994,6 +1055,56 @@ async function init() {
     setRecentPaths([]);
   });
 
+  if ($("copy-locale-btn")) {
+    $("copy-locale-btn").addEventListener("click", async () => {
+      try {
+        const enPack = state.locales.en || {};
+        await navigator.clipboard.writeText(JSON.stringify(enPack, null, 2) + "\n");
+        setStatus(t("status_copied_locale_template"), "ok");
+      } catch (err) {
+        setStatus(err.message || "Clipboard write failed", "err");
+      }
+    });
+  }
+
+  if ($("save-locale-btn")) {
+    $("save-locale-btn").addEventListener("click", async () => {
+      const editor = $("locale-editor");
+      const raw = editor ? editor.value.trim() : "";
+      if (!raw) {
+        setStatus(t("status_locale_save_failed"), "err");
+        return;
+      }
+      const btn = $("save-locale-btn");
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/locales", {
+          method: "POST",
+          headers: apiHeaders(true),
+          body: JSON.stringify({ json_text: raw }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || t("status_locale_save_failed"));
+        }
+        state.locales = data.locales || state.locales;
+        state.lang = data.code;
+        state.savedLang = data.code;
+        populateLocaleSelect();
+        $("lang-select").value = state.lang;
+        await persistState({ lang: state.lang });
+        applyTranslations();
+        if (editor) editor.value = "";
+        setStatus(t("status_locale_saved", { code: data.code }), "ok");
+        if (state.data) runScan();
+      } catch (err) {
+        setStatus(err.message || t("status_locale_save_failed"), "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
   $("download-locale-btn").addEventListener("click", () => {
     const enPack = state.locales.en || {};
     const blob = new Blob([JSON.stringify(enPack, null, 2) + "\n"], {
@@ -1037,6 +1148,7 @@ async function init() {
       const data = await res.json();
       if (data.path) {
         $("path-input").value = data.path;
+        applyProjectPrefs(data.path);
         runScan();
       }
     } catch (err) {
@@ -1066,6 +1178,7 @@ async function init() {
     $("graph-focus-btn").addEventListener("click", () => {
       if (!state.selectedNode) return;
       $("focus-input").value = state.selectedNode;
+      if ($("advanced-options")) $("advanced-options").open = true;
       runScan();
     });
   }
@@ -1188,6 +1301,18 @@ async function init() {
     }
   });
 
+  if ($("copy-agent-rules-btn")) {
+    $("copy-agent-rules-btn").addEventListener("click", async () => {
+      if (!state.agentRulesSnippet) return;
+      try {
+        await navigator.clipboard.writeText(state.agentRulesSnippet);
+        setStatus(t("status_copied_agent_rules"), "ok");
+      } catch (err) {
+        setStatus(err.message || "Clipboard write failed", "err");
+      }
+    });
+  }
+
   $("init-btn").addEventListener("click", async () => {
     const targetPath = state.scannedPath || $("path-input").value;
     if (!targetPath) {
@@ -1234,6 +1359,8 @@ async function init() {
 
   $("symbol-filter").addEventListener("input", (e) => renderSymbols(e.target.value));
 
+  initBenchmarkUI();
+
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
@@ -1246,6 +1373,633 @@ async function init() {
   if (info.auto_scan && startPath) {
     runScan();
   }
+}
+
+const BENCH_ENV_NAMES = {
+  gemini: "GEMINI_API_KEY",
+  openai: "OPENAI_API_KEY",
+  anthropic: "ANTHROPIC_API_KEY",
+};
+
+function benchEsc(val) {
+  return String(val ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function populateBenchModels(models, preserveValue = "") {
+  const selectEl = $("bench-model");
+  if (!selectEl) return;
+  selectEl.innerHTML = "";
+  if (!models || !models.length) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "--";
+    selectEl.appendChild(opt);
+    return;
+  }
+  models.forEach((item) => {
+    const opt = document.createElement("option");
+    opt.value = item.id;
+    opt.textContent = item.label || item.id || "default";
+    selectEl.appendChild(opt);
+  });
+  if (preserveValue && models.some((m) => m.id === preserveValue)) {
+    selectEl.value = preserveValue;
+  } else {
+    selectEl.value = models[0].id;
+  }
+}
+
+function updateBenchStartGate() {
+  const runnerEl = $("bench-runner");
+  if (!runnerEl) return;
+  const runner = runnerEl.value;
+  const isMock = runner === "mock";
+  const isApi = Object.prototype.hasOwnProperty.call(BENCH_ENV_NAMES, runner);
+  const isRunning = state.bench.status === "running";
+  const isConn = isMock || (state.bench.connected && state.bench.connectedRunner === runner);
+
+  const connectBtn = $("bench-connect-btn");
+  const modelEl = $("bench-model");
+  const startBtn = $("bench-start-btn");
+  const badge = $("bench-conn-badge");
+  const connText = $("bench-conn-text");
+
+  connectBtn.hidden = isMock;
+  connectBtn.disabled = isRunning || state.bench.connState === "connecting";
+  if (!isMock) {
+    if (isConn) {
+      connectBtn.textContent = t("btn_bench_refresh_models");
+    } else if (!isApi) {
+      connectBtn.textContent = t("btn_bench_check_cli");
+    } else {
+      connectBtn.textContent = t("btn_bench_connect");
+    }
+  }
+
+  modelEl.disabled = !isConn || isRunning;
+  const hasModel = isMock || !isApi || Boolean(modelEl.value);
+  startBtn.disabled = isRunning || !isConn || !hasModel;
+
+  if (isMock) {
+    badge.className = "conn-badge connected";
+    connText.textContent = t("bench_conn_mock");
+  } else if (state.bench.connState === "connecting") {
+    badge.className = "conn-badge connecting";
+    connText.textContent = t("bench_conn_connecting");
+  } else if (isConn) {
+    badge.className = "conn-badge connected";
+    connText.textContent = t("bench_conn_ok", { count: state.bench.models.length });
+  } else if (state.bench.connState === "error") {
+    badge.className = "conn-badge error";
+    connText.textContent = state.bench.connError || t("bench_conn_failed");
+  } else {
+    badge.className = "conn-badge disconnected";
+    connText.textContent = isApi ? t("bench_conn_idle") : t("bench_cli_hint");
+  }
+}
+
+function updateBenchKeyUI() {
+  const runnerEl = $("bench-runner");
+  const keyInput = $("bench-apikey");
+  const clearBtn = $("bench-clear-key-btn");
+  if (!runnerEl || !keyInput) return;
+  const runner = runnerEl.value;
+  const hasSaved = Boolean(state.bench.savedKeys && state.bench.savedKeys[runner]);
+  keyInput.setAttribute("placeholder", t(hasSaved ? "bench_ph_apikey_saved" : "bench_ph_apikey"));
+  if (clearBtn) {
+    clearBtn.hidden = !hasSaved;
+  }
+}
+
+function updateBenchRunnerUI() {
+  const runnerEl = $("bench-runner");
+  if (!runnerEl) return;
+  const runner = runnerEl.value;
+  const isApi = Object.prototype.hasOwnProperty.call(BENCH_ENV_NAMES, runner);
+  $("bench-apikey-wrap").hidden = !isApi;
+  $("bench-baseurl-wrap").hidden = runner !== "openai";
+  if ($("bench-isolate-wrap")) {
+    $("bench-isolate-wrap").hidden = isApi || runner === "mock";
+  }
+  updateBenchKeyUI();
+
+  if (runner === "mock") {
+    populateBenchModels([{ id: "mock-v1", label: "mock-v1 (offline demo)" }], "mock-v1");
+  } else if (!(state.bench.connected && state.bench.connectedRunner === runner)) {
+    populateBenchModels([]);
+  }
+  updateBenchStartGate();
+}
+
+function collectBenchPrefs() {
+  return {
+    runner: $("bench-runner") ? $("bench-runner").value : "gemini",
+    model: $("bench-model") ? $("bench-model").value : "",
+    base_url: $("bench-baseurl") ? $("bench-baseurl").value.trim() : "",
+    runs: $("bench-runs") ? Number($("bench-runs").value || 1) : 1,
+    use_focus: $("bench-focus") ? Boolean($("bench-focus").checked) : false,
+    use_cache: $("bench-cache") ? Boolean($("bench-cache").checked) : false,
+    isolate_cli_map: $("bench-isolate-map") ? Boolean($("bench-isolate-map").checked) : true,
+    remember_key: $("bench-remember-key") ? Boolean($("bench-remember-key").checked) : true,
+  };
+}
+
+function persistBenchPrefs() {
+  const prefs = collectBenchPrefs();
+  state.bench.savedPrefs = prefs;
+  persistState({ bench_prefs: prefs });
+}
+
+function updateBenchReportPreview() {
+  const outEl = $("bench-report-output");
+  if (!outEl || !state.bench.report) return;
+  const anon = $("bench-anon-toggle").checked;
+  const fmt = $("bench-format-select").value;
+  if (fmt === "json") {
+    const obj = anon ? state.bench.anonReport : state.bench.report;
+    outEl.textContent = JSON.stringify(obj, null, 2);
+  } else {
+    outEl.textContent = anon ? state.bench.anonMarkdown : state.bench.markdown;
+  }
+}
+
+function verdictClass(verdict) {
+  if (verdict === "NET POSITIVE") return "positive";
+  if (verdict === "NET NEGATIVE") return "negative";
+  return "neutral";
+}
+
+function renderBenchBarCard(title, nVal, kVal, deltaText, deltaKind, formatter) {
+  const maxVal = Math.max(Number(nVal) || 0, Number(kVal) || 0, 0.0001);
+  const nPct = Math.max(2, Math.min(100, ((Number(nVal) || 0) / maxVal) * 100));
+  const kPct = Math.max(2, Math.min(100, ((Number(kVal) || 0) / maxVal) * 100));
+  const kBarCls = deltaKind === "good" ? "good" : deltaKind === "bad" ? "bad" : "";
+  return `
+    <div class="bench-chart-card">
+      <div class="bench-chart-head">
+        <span class="bench-chart-title">${benchEsc(title)}</span>
+        <span class="bench-delta ${benchEsc(deltaKind)}">${benchEsc(deltaText)}</span>
+      </div>
+      <div class="bench-bar-row">
+        <div class="bench-bar-meta"><span>${benchEsc(t("bench_arm_naked"))}</span><span>${benchEsc(formatter(nVal))}</span></div>
+        <div class="bench-bar-track"><div class="bench-bar-fill naked" style="width:${nPct.toFixed(1)}%"></div></div>
+      </div>
+      <div class="bench-bar-row">
+        <div class="bench-bar-meta"><span>${benchEsc(t("bench_arm_katopsis"))}</span><span>${benchEsc(formatter(kVal))}</span></div>
+        <div class="bench-bar-track"><div class="bench-bar-fill katopsis ${kBarCls}" style="width:${kPct.toFixed(1)}%"></div></div>
+      </div>
+    </div>`;
+}
+
+function renderBenchmarkResults() {
+  const report = state.bench.report;
+  const resultsEl = $("bench-results");
+  if (!report || !resultsEl) return;
+  resultsEl.hidden = false;
+
+  const ov = report.overall;
+  const nOv = ov.naked;
+  const kOv = ov.katopsis;
+  const meta = report.metadata;
+
+  const badge = $("bench-verdict-badge");
+  badge.textContent = ov.verdict;
+  badge.className = `verdict-badge ${verdictClass(ov.verdict)}`;
+  $("bench-meta-line").textContent =
+    `${meta.runner} / ${meta.model || "default"} | ${meta.total_files} files | ${meta.total_loc.toLocaleString()} LOC | prep ${Math.round(kOv.prep_time_ms.mean)}ms`;
+  $("bench-hash").textContent = `sha256:${String(report.metrics_hash || "").slice(0, 12)}`;
+
+  const warnEl = $("bench-warnings");
+  if (warnEl) {
+    const warnings = Array.isArray(report.warnings) ? report.warnings.filter(Boolean) : [];
+    if (warnings.length) {
+      warnEl.innerHTML = warnings.map((w) => `<div>${benchEsc(w)}</div>`).join("");
+      warnEl.hidden = false;
+    } else {
+      warnEl.innerHTML = "";
+      warnEl.hidden = true;
+    }
+  }
+
+  const deltaScore = Number(ov.delta_score || 0);
+  const deltaUncached = Number(ov.delta_uncached_tokens_pct || 0);
+  const deltaWall = Number(ov.delta_wall_ms_pct || 0);
+  const deltaTools = Number(ov.delta_tool_calls_pct || 0);
+
+  const charts = [
+    renderBenchBarCard(
+      t("bench_chart_score"),
+      nOv.score.mean,
+      kOv.score.mean,
+      `${deltaScore >= 0 ? "+" : ""}${deltaScore.toFixed(3)}`,
+      deltaScore > 0.01 ? "good" : deltaScore < -0.01 ? "bad" : "flat",
+      (v) => Number(v).toFixed(3)
+    ),
+    renderBenchBarCard(
+      t("bench_chart_wall"),
+      nOv.total_wall_ms.mean,
+      kOv.total_wall_ms.mean,
+      `${deltaWall >= 0 ? "+" : ""}${deltaWall.toFixed(1)}%`,
+      deltaWall < -5 ? "good" : deltaWall > 5 ? "bad" : "flat",
+      (v) => `${Math.round(v).toLocaleString()} ms`
+    ),
+    renderBenchBarCard(
+      t("bench_chart_uncached"),
+      nOv.effective_tokens ? nOv.effective_tokens.mean : nOv.total_tokens.mean,
+      kOv.effective_tokens ? kOv.effective_tokens.mean : kOv.total_tokens.mean,
+      `${deltaUncached >= 0 ? "+" : ""}${deltaUncached.toFixed(1)}%`,
+      deltaUncached < -5 ? "good" : deltaUncached > 5 ? "bad" : "flat",
+      (v) => Math.round(v).toLocaleString()
+    ),
+    renderBenchBarCard(
+      t("bench_chart_tools"),
+      nOv.tool_calls.mean,
+      kOv.tool_calls.mean,
+      `${deltaTools >= 0 ? "+" : ""}${deltaTools.toFixed(1)}%`,
+      deltaTools < -5 ? "good" : deltaTools > 5 ? "bad" : "flat",
+      (v) => Number(v).toFixed(2)
+    ),
+  ];
+  $("bench-charts").innerHTML = charts.join("");
+
+  const tbody = $("bench-task-tbody");
+  tbody.innerHTML = (report.tasks || [])
+    .map((task) => {
+      const nt = task.naked;
+      const kt = task.katopsis;
+      const cls = verdictClass(task.verdict);
+      return `<tr>
+        <td><code>${benchEsc(task.task_id)}</code></td>
+        <td><code>${benchEsc(task.category)}</code></td>
+        <td>${Math.round(nt.total_tokens.mean).toLocaleString()} -&gt; ${Math.round(kt.total_tokens.mean).toLocaleString()} (${task.delta_tokens_pct >= 0 ? "+" : ""}${Number(task.delta_tokens_pct).toFixed(1)}%)</td>
+        <td>${Math.round(nt.total_wall_ms.mean).toLocaleString()} -&gt; ${Math.round(kt.total_wall_ms.mean).toLocaleString()} (${task.delta_wall_ms_pct >= 0 ? "+" : ""}${Number(task.delta_wall_ms_pct).toFixed(1)}%)</td>
+        <td>${Number(nt.tool_calls.mean).toFixed(1)} -&gt; ${Number(kt.tool_calls.mean).toFixed(1)}</td>
+        <td>${Number(nt.score.mean).toFixed(2)} -&gt; ${Number(kt.score.mean).toFixed(2)}</td>
+        <td><span class="verdict-badge ${cls}">${benchEsc(task.verdict)}</span></td>
+      </tr>`;
+    })
+    .join("");
+
+  updateBenchReportPreview();
+}
+
+function applyBenchSnapshot(snap) {
+  state.bench.status = snap.status || "idle";
+  if (snap.env_keys) {
+    state.bench.envKeys = snap.env_keys;
+  }
+  if (snap.saved_keys && typeof snap.saved_keys === "object") {
+    state.bench.savedKeys = snap.saved_keys;
+  }
+  updateBenchRunnerUI();
+
+  const isRunning = state.bench.status === "running";
+  $("bench-cancel-btn").hidden = !isRunning;
+  updateBenchStartGate();
+
+  if (state.bench.status !== "idle") {
+    $("bench-progress-card").hidden = false;
+    const total = Number(snap.total_steps || 0);
+    const step = Number(snap.step || 0);
+    const pct = Number(snap.percent || 0);
+    const isErr = state.bench.status === "error";
+    $("bench-progress-label").textContent = `${step} / ${total} (${pct}%)`;
+    $("bench-elapsed").textContent = `${(Number(snap.elapsed_ms || 0) / 1000).toFixed(1)}s`;
+    const fillEl = $("bench-progress-fill");
+    fillEl.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    fillEl.classList.toggle("error", isErr);
+    const stepEl = $("bench-current-step");
+    stepEl.textContent = snap.current_message || "";
+    stepEl.classList.toggle("err", isErr);
+    const logEl = $("bench-live-log");
+    logEl.textContent = Array.isArray(snap.log) ? snap.log.join("\n") : "";
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  if (state.bench.status === "error" || state.bench.status === "cancelled") {
+    state.bench.report = null;
+    $("bench-results").hidden = true;
+    return;
+  }
+
+  if (snap.status === "done" && snap.report) {
+    if (snap.report.overall && snap.report.overall.verdict === "ERROR / INVALID") {
+      state.bench.report = null;
+      $("bench-results").hidden = true;
+      $("bench-progress-fill").classList.add("error");
+      $("bench-current-step").classList.add("err");
+      return;
+    }
+    state.bench.report = snap.report;
+    state.bench.markdown = snap.markdown || "";
+    state.bench.anonReport = snap.anonymized_report || snap.report;
+    state.bench.anonMarkdown = snap.anonymized_markdown || snap.markdown || "";
+    renderBenchmarkResults();
+  }
+}
+
+function stopBenchPolling() {
+  if (state.bench.pollTimer !== null) {
+    clearInterval(state.bench.pollTimer);
+    state.bench.pollTimer = null;
+  }
+}
+
+async function pollBenchmarkStatus() {
+  try {
+    const res = await fetch("/api/benchmark/status", { headers: apiHeaders() });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data.ok) return;
+    applyBenchSnapshot(data);
+    if (data.status !== "running") {
+      stopBenchPolling();
+      if (data.status === "done" && data.report) {
+        const verdict = data.report.overall && data.report.overall.verdict;
+        if (verdict === "ERROR / INVALID") {
+          setStatus("Benchmark failed: invalid or errored results.", "err");
+        } else {
+          setStatus(`Benchmark complete: ${verdict}`, "ok");
+        }
+      } else if (data.status === "error" && data.error) {
+        setStatus(data.error, "err");
+      }
+    }
+  } catch {
+    // Ignore transient local polling errors
+  }
+}
+
+function startBenchPolling() {
+  stopBenchPolling();
+  state.bench.pollTimer = setInterval(pollBenchmarkStatus, 700);
+}
+
+function resetBenchConnection() {
+  state.bench.connected = false;
+  state.bench.connectedRunner = "";
+  state.bench.models = [];
+  state.bench.connState = "disconnected";
+  state.bench.connError = "";
+  updateBenchRunnerUI();
+}
+
+async function connectAndLoadBenchModels(opts = {}) {
+  const silent = Boolean(opts.silent);
+  const runner = $("bench-runner").value;
+  const apiKey = $("bench-apikey").value.trim();
+  const baseUrl = $("bench-baseurl").value.trim();
+  const rememberKey = $("bench-remember-key") ? $("bench-remember-key").checked : true;
+  const prevModel = opts.preferredModel || $("bench-model").value;
+
+  state.bench.connState = "connecting";
+  state.bench.connError = "";
+  updateBenchStartGate();
+
+  try {
+    const res = await fetch("/api/benchmark/models", {
+      method: "POST",
+      headers: apiHeaders(true),
+      body: JSON.stringify({
+        runner,
+        api_key: apiKey,
+        base_url: baseUrl,
+        remember_key: rememberKey,
+        use_saved_session_key: !apiKey,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok || !data.connected) {
+      throw new Error(data.error || t("bench_conn_failed"));
+    }
+    state.bench.connected = true;
+    state.bench.connectedRunner = runner;
+    state.bench.models = Array.isArray(data.models) ? data.models : [];
+    state.bench.connState = "connected";
+    state.bench.connError = "";
+    if (data.saved_keys && typeof data.saved_keys === "object") {
+      state.bench.savedKeys = data.saved_keys;
+    }
+    populateBenchModels(state.bench.models, prevModel);
+    updateBenchKeyUI();
+    updateBenchStartGate();
+    if (!silent) {
+      setStatus(t("bench_conn_ok", { count: state.bench.models.length }), "ok");
+    }
+  } catch (err) {
+    state.bench.connected = false;
+    state.bench.connectedRunner = "";
+    state.bench.models = [];
+    state.bench.connState = "error";
+    state.bench.connError = err.message || t("bench_conn_failed");
+    populateBenchModels([]);
+    updateBenchKeyUI();
+    updateBenchStartGate();
+    if (!silent) {
+      setStatus(state.bench.connError, "err");
+    }
+  }
+}
+
+function initBenchmarkUI() {
+  if (!$("bench-runner")) return;
+
+  const saved = state.bench.savedPrefs || {};
+  if (saved.runner) {
+    $("bench-runner").value = saved.runner;
+  }
+  if (typeof saved.base_url === "string") {
+    $("bench-baseurl").value = saved.base_url;
+  }
+  if (saved.runs) {
+    $("bench-runs").value = String(saved.runs);
+  }
+  if (typeof saved.use_focus === "boolean") {
+    $("bench-focus").checked = saved.use_focus;
+  }
+  if (typeof saved.use_cache === "boolean") {
+    $("bench-cache").checked = saved.use_cache;
+  }
+  if (typeof saved.isolate_cli_map === "boolean" && $("bench-isolate-map")) {
+    $("bench-isolate-map").checked = saved.isolate_cli_map;
+  }
+  if (typeof saved.remember_key === "boolean" && $("bench-remember-key")) {
+    $("bench-remember-key").checked = saved.remember_key;
+  }
+  updateBenchRunnerUI();
+
+  $("bench-runner").addEventListener("change", () => {
+    resetBenchConnection();
+    persistBenchPrefs();
+    const runner = $("bench-runner").value;
+    const isApi = Object.prototype.hasOwnProperty.call(BENCH_ENV_NAMES, runner);
+    if ((!isApi && runner !== "mock") || (isApi && state.bench.savedKeys[runner])) {
+      connectAndLoadBenchModels({ silent: true });
+    }
+  });
+  $("bench-apikey").addEventListener("input", () => {
+    if (state.bench.connected || state.bench.connState === "error") {
+      state.bench.connected = false;
+      state.bench.connectedRunner = "";
+      state.bench.connState = "disconnected";
+      state.bench.connError = "";
+      populateBenchModels([]);
+      updateBenchStartGate();
+    }
+  });
+  $("bench-baseurl").addEventListener("input", () => {
+    if (state.bench.connected || state.bench.connState === "error") {
+      state.bench.connected = false;
+      state.bench.connectedRunner = "";
+      state.bench.connState = "disconnected";
+      state.bench.connError = "";
+      populateBenchModels([]);
+      updateBenchStartGate();
+    }
+  });
+  $("bench-model").addEventListener("change", () => {
+    updateBenchStartGate();
+    persistBenchPrefs();
+  });
+  ["bench-runs", "bench-focus", "bench-cache", "bench-isolate-map", "bench-remember-key"].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener("change", persistBenchPrefs);
+  });
+  if ($("bench-clear-key-btn")) {
+    $("bench-clear-key-btn").addEventListener("click", async () => {
+      const runner = $("bench-runner").value;
+      try {
+        const res = await fetch("/api/benchmark/clear-key", {
+          method: "POST",
+          headers: apiHeaders(true),
+          body: JSON.stringify({ runner }),
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          if (data.saved_keys && typeof data.saved_keys === "object") {
+            state.bench.savedKeys = data.saved_keys;
+          }
+          $("bench-apikey").value = "";
+          resetBenchConnection();
+          setStatus(t("bench_status_key_cleared"), "ok");
+        }
+      } catch {
+        // Ignore transient local errors
+      }
+    });
+  }
+  $("bench-connect-btn").addEventListener("click", () => {
+    connectAndLoadBenchModels();
+  });
+
+  $("bench-anon-toggle").addEventListener("change", updateBenchReportPreview);
+  $("bench-format-select").addEventListener("change", updateBenchReportPreview);
+
+  $("bench-start-btn").addEventListener("click", async () => {
+    const targetPath = state.scannedPath || $("path-input").value.trim();
+    if (!targetPath) {
+      setStatus(t("bench_status_select_folder"), "err");
+      return;
+    }
+    const runner = $("bench-runner").value;
+    const payload = {
+      path: targetPath,
+      runner,
+      model: $("bench-model").value,
+      api_key: $("bench-apikey").value.trim(),
+      base_url: $("bench-baseurl").value.trim(),
+      runs: Number($("bench-runs").value || 1),
+      budget: Number($("budget-input").value || 10000),
+      use_focus: $("bench-focus").checked,
+      use_cache: $("bench-cache").checked,
+      isolate_cli_map: $("bench-isolate-wrap") ? (!$("bench-isolate-wrap").hidden && $("bench-isolate-map").checked) : false,
+      remember_key: $("bench-remember-key") ? $("bench-remember-key").checked : true,
+    };
+    $("bench-results").hidden = true;
+    $("bench-progress-card").hidden = false;
+    $("bench-target-hint").textContent = targetPath;
+    try {
+      const res = await fetch("/api/benchmark/start", {
+        method: "POST",
+        headers: apiHeaders(true),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Failed to start benchmark.");
+      }
+      setStatus(t("bench_status_started"));
+      await pollBenchmarkStatus();
+      startBenchPolling();
+    } catch (err) {
+      setStatus(err.message || "Failed to start benchmark.", "err");
+    }
+  });
+
+  $("bench-cancel-btn").addEventListener("click", async () => {
+    try {
+      await fetch("/api/benchmark/cancel", {
+        method: "POST",
+        headers: apiHeaders(true),
+        body: JSON.stringify({}),
+      });
+      setStatus(t("bench_status_cancelling"));
+    } catch {
+      // Ignore cancel error
+    }
+  });
+
+  $("bench-copy-report-btn").addEventListener("click", async () => {
+    if (!state.bench.report) return;
+    try {
+      await navigator.clipboard.writeText($("bench-report-output").textContent);
+      setStatus(t("bench_status_copied"), "ok");
+    } catch (err) {
+      setStatus(err.message || "Clipboard write failed", "err");
+    }
+  });
+
+  $("bench-copy-anon-btn").addEventListener("click", async () => {
+    if (!state.bench.anonMarkdown) return;
+    try {
+      await navigator.clipboard.writeText(state.bench.anonMarkdown);
+      setStatus(t("bench_status_copied_anon"), "ok");
+    } catch (err) {
+      setStatus(err.message || "Clipboard write failed", "err");
+    }
+  });
+
+  $("bench-download-md-btn").addEventListener("click", () => {
+    if (!state.bench.report) return;
+    const anon = $("bench-anon-toggle").checked;
+    const content = anon ? state.bench.anonMarkdown : state.bench.markdown;
+    const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = anon ? "katopsis_benchmark_anonymized.md" : "katopsis_benchmark_report.md";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  pollBenchmarkStatus().then(() => {
+    if (state.bench.status === "running") {
+      startBenchPolling();
+      return;
+    }
+    const runner = $("bench-runner").value;
+    const isApi = Object.prototype.hasOwnProperty.call(BENCH_ENV_NAMES, runner);
+    if ((!isApi && runner !== "mock") || (isApi && state.bench.savedKeys[runner])) {
+      connectAndLoadBenchModels({ silent: true, preferredModel: saved.model || "" });
+    }
+  });
 }
 
 init();

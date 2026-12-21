@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from collections import deque
 
+from katopsis.discovery import is_auxiliary_path
 from katopsis.models import FileRecord, HealthReport
 
 _NON_CODE_LANGUAGES: frozenset[str] = frozenset(
@@ -93,7 +94,7 @@ def _shortest_cycle_in_scc(scc: list[str], adj: dict[str, list[str]]) -> list[st
 def analyze_health(files: list[FileRecord], edges: list[tuple[str, str]]) -> HealthReport:
     """Detect deterministic architecture watchouts: import cycles, god-files, orphan modules."""
     prod_files = sorted(
-        (f for f in files if not f.is_test),
+        (f for f in files if not f.is_test and not is_auxiliary_path(f.rel_path)),
         key=lambda f: f.rel_path,
     )
     prod_paths = {f.rel_path for f in prod_files}
