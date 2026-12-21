@@ -21,7 +21,7 @@ Katopsis scans any repository (**Python, TypeScript/JS, PHP/Laravel, Flutter/Dar
 
 ### Verified Paired A/B Benchmark Results
 
-All 5 runs below scored **NET POSITIVE** using **cold scans** (cache off), **isolated Arm A** (naked agent cannot read `AI_CODEBASE_MAP.md`), and **100% of map prep time and map tokens billed to Arm B**:
+All 5 runs below scored **NET POSITIVE** on read-only codebase-comprehension tasks (**onboarding, blast-radius impact, end-to-end route/dependency tracing, and symbol localization**, not code edits) using **cold scans** (cache off), **isolated Arm A** (naked agent cannot read `AI_CODEBASE_MAP.md`), and **100% of map prep time and map tokens billed to Arm B**:
 
 | Repository | Runner & Mode | Uncached | Wall Time | Tools | Score (A→B) |
 | :--- | :--- | ---: | ---: | ---: | ---: |
@@ -30,6 +30,8 @@ All 5 runs below scored **NET POSITIVE** using **cold scans** (cache off), **iso
 | **FastAPI (3,055 files)** | `gemini-3.1-flash-lite` · Full | **-46.8%** | **-51.7%** | **-82.1%** | `0.45→0.91` |
 | **FastAPI (3,055 files)** | `gemini-3.1-flash-lite` · Focus | **-62.8%** | **-68.9%** | **-100%** | `0.45→0.91` |
 | **Katopsis (76 files)** | `codex-cli` · Full | **-0.3%** | **-45.9%** | **-85.7%** | `0.73→0.84` |
+
+On FastAPI (3,055 files), Full Map increased total tokens **`+39.0%`** (while cutting uncached tokens `-46.8%` and doubling score `0.45→0.91`), whereas `--focus` cut total tokens **`-60.4%`** and uncached tokens `-62.8%` at the same `0.91` score.
 
 <details>
 <summary><strong>Total tokens, pass rates, runs/task &amp; SHA-256 verification hashes</strong></summary>
