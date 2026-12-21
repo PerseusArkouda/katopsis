@@ -23,6 +23,12 @@ classifiers = [
 ]
 dependencies = []
 
+[project.urls]
+Homepage = "https://github.com/PerseusArkouda/katopsis"
+Repository = "https://github.com/PerseusArkouda/katopsis"
+Issues = "https://github.com/PerseusArkouda/katopsis/issues"
+Releases = "https://github.com/PerseusArkouda/katopsis/releases"
+
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.6"]
 desktop = ["pywebview>=5.0"]

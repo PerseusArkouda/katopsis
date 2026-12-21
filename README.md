@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/icon.svg" alt="Katopsis icon" width="72" height="72" />
+<img src="https://raw.githubusercontent.com/PerseusArkouda/katopsis/main/docs/assets/icon.svg" alt="Katopsis icon" width="72" height="72" />
 
 # Katopsis
 
@@ -12,6 +12,7 @@ Generates a compact, ground-truth `AI_CODEBASE_MAP.md` offline, via CLI or built
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#why-katopsis)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey.svg)](LICENSE)
 [![Latest Release](https://img.shields.io/github/v/release/PerseusArkouda/katopsis)](https://github.com/PerseusArkouda/katopsis/releases/latest)
+[![PyPI](https://img.shields.io/pypi/v/katopsis)](https://pypi.org/project/katopsis/)
 
 </div>
 
@@ -54,13 +55,13 @@ On FastAPI (3,055 files), Full Map increased total tokens **`+39.0%`** (while cu
 
 Run `katopsis ui` (or double-click the standalone binary) to launch a clean standalone app window. Inspect your project, adjust token budgets, switch UI & AI response language, add drop-in translations with the built-in editor, manage recent projects, copy agent rules or a ready-to-paste AI prompt, explore dependency hubs visually, or run the optional paired A/B Benchmark tab. Core scanning is 100% offline.
 
-![Katopsis Local UI: Codebase Map & Project Snapshot](docs/assets/ui-map.png)
+![Katopsis Local UI: Codebase Map & Project Snapshot](https://raw.githubusercontent.com/PerseusArkouda/katopsis/main/docs/assets/ui-map.png)
 
 <details>
 <summary><strong>View Architecture &amp; Dependency Hubs Tab</strong></summary>
 <br />
 
-![Katopsis Local UI: Dependency Hubs & Layer Flow](docs/assets/ui-hubs.png)
+![Katopsis Local UI: Dependency Hubs & Layer Flow](https://raw.githubusercontent.com/PerseusArkouda/katopsis/main/docs/assets/ui-hubs.png)
 
 </details>
 
@@ -82,7 +83,19 @@ Run `katopsis ui` (or double-click the standalone binary) to launch a clean stan
 
 ## Quick Start
 
-### Option 1: Download Prebuilt Binaries (No Python Required)
+### Option 1: Run or Install from PyPI (Fastest on macOS / Linux / Windows with Python 3.10+)
+
+```bash
+# Run instantly with uv (zero install)
+uvx katopsis scan .
+uvx katopsis ui
+
+# Or install globally with pipx / pip
+pipx install katopsis
+pip install katopsis
+```
+
+### Option 2: Download Prebuilt Binaries (No Python Required)
 
 Grab the latest archive for your OS from the **[GitHub Releases](https://github.com/PerseusArkouda/katopsis/releases/latest)** page:
 
@@ -90,7 +103,7 @@ Grab the latest archive for your OS from the **[GitHub Releases](https://github.
 - **macOS:** extract `katopsis-macos-arm64.tar.gz`, clear the Gatekeeper quarantine flag once (`xattr -d com.apple.quarantine ./katopsis`), and run `./katopsis ui` (or double-click `katopsis`).
 - **Linux:** extract `katopsis-linux-x64.tar.gz` and run `./katopsis ui` from a terminal.
 
-### Option 2: Install from Source (Python 3.10+)
+### Option 3: Install from Source (Python 3.10+)
 
 ```bash
 git clone https://github.com/PerseusArkouda/katopsis.git

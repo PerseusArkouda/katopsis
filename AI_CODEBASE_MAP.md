@@ -2,8 +2,8 @@
 # Codebase Map: `katopsis`
 
 ## 1. Snapshot & Ground Rules
-- **Git:** branch `main` @ `e748857` (dirty (1 changes))
-- **Scale:** 77 files, 19,588 LOC | **Detail Tier:** `full` (budget: 10,000 tokens)
+- **Git:** branch `main` @ `f84f794` (dirty (3 changes))
+- **Scale:** 77 files, 19,621 LOC | **Detail Tier:** `full` (budget: 10,000 tokens)
 - **Agent Usage:** Deterministic map from disk; answer structure, symbol, and dependency questions directly before opening files. Drill down on demand: `katopsis scan . --focus <term> --hops 2 --stdout` | `katopsis diff . --stdout`
 - **Human Instructions (Authoritative — Read First):** `AGENTS.md`, `CONTRIBUTING.md`, `README.md`
 
@@ -176,8 +176,9 @@
   - Large/coupled file: `src/katopsis/renderer.py` (541 LOC, 6 in / 4 out)
 
 ## 6. Recent Git Context
-- **Working Tree Changes:** `M  README.md`
+- **Working Tree Changes:** `M  .github/workflows/release.yml`, `M  README.md`, `M  pyproject.toml`
 - **Recent Commits:**
+  - `f84f794` (2026-12-21) docs: clarify benchmark task scope and surface FastAPI total tokens note
   - `e748857` (2026-12-21) docs: AI_CODEBASE_MAP.md uploaded for reference
   - `122665c` (2026-12-21) docs: new screenshots update
   - `9d5c299` (2026-12-21) docs: compact benchmark table in README
@@ -185,5 +186,4 @@
   - `921dc3c` (2026-12-21) release: v0.7.0 - A/B benchmark suite, dependency edges in map, agent playbook, and UI upgrades
   - `9f5632a` (2026-12-20) chore(ui): persist window size, add automation hints & dark scrollbars (v0.6.1)
   - `5c6a62c` (2026-12-20) feat: v0.6.0 — init, UI hook toggle & SVG blast-radius graph, focus/diff modes, cache, health, schemas, workspaces, fast stale check
-  - `4155fbc` (2026-12-20) feat: add katopsis hook CLI, pre-commit-hooks.yaml, and updated hook docs (v0.4.7)
-- **Churn Hotspots:** `pyproject.toml` (21), `README.md` (13), `src/katopsis/ui/server.py` (12), `src/katopsis/ui/static/app.js` (11), `src/katopsis/ui/static/index.html` (11), `docs/USER_GUIDE.md` (10), `src/katopsis/cli.py` (8), `src/katopsis/discovery.py` (7)
+- **Churn Hotspots:** `pyproject.toml` (21), `README.md` (14), `src/katopsis/ui/server.py` (12), `src/katopsis/ui/static/app.js` (11), `src/katopsis/ui/static/index.html` (11), `docs/USER_GUIDE.md` (10), `src/katopsis/cli.py` (8), `src/katopsis/discovery.py` (7)
