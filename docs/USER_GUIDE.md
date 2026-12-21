@@ -1,6 +1,6 @@
 # Katopsis User Guide
 
-Welcome! This guide explains how to use **Katopsis** in plain English — no deep command-line experience required.
+Welcome! This guide explains how to use **Katopsis** in plain English, with no deep command-line experience required.
 
 ## What Does Katopsis Do?
 
@@ -9,7 +9,7 @@ When you ask an AI assistant (like ChatGPT, Claude, Gemini, Cursor, or Antigravi
 Katopsis scans your project folder and generates a single clean summary file called **`AI_CODEBASE_MAP.md`**. Think of it as an **architectural floor plan** of your project that any AI can read in seconds.
 
 - **100% Private:** Everything happens locally on your computer. Your files are never uploaded anywhere.
-- **100% Accurate:** Katopsis reads your real files directly — it never invents or guesses details.
+- **100% Accurate:** Katopsis reads your real files directly; it never invents or guesses details.
 
 ---
 
@@ -49,6 +49,9 @@ You have three quick actions in the top-right bar:
 - **Using a web AI chat (ChatGPT, Claude, Gemini):**
   Click **Copy AI Prompt**. Paste it directly into a new chat, then type your question or task underneath.
 
+- **Want agents to know how to use Katopsis automatically?**
+  In the **Automation & Setup** section of the sidebar, click **1-Click Auto-Setup** to save the map, enable the Git hook, and add the Katopsis playbook to `AGENTS.md` / `CLAUDE.md`, or click **Copy Agent Rules** to copy the playbook pre-filled with your local Katopsis CLI path (handy for global agent rules or portable `.exe` installs).
+
 - **Need just the raw map?** Click **Copy Markdown**.
 
 ---
@@ -57,13 +60,13 @@ You have three quick actions in the top-right bar:
 
 Use the **Language selector** in the top-right utility area to switch the interface language (ships with **English** and **Ελληνικά** built in).
 
-When you select a non-English language — or run `katopsis scan . --lang el` from the CLI — Katopsis automatically adds an **AI Response Language** directive to Section 1 of `AI_CODEBASE_MAP.md`, so AI assistants reply in your language while keeping code identifiers, file paths, and commands verbatim.
+When you select a non-English language (or run `katopsis scan . --lang el` from the CLI), Katopsis automatically adds an **AI Response Language** directive to Section 1 of `AI_CODEBASE_MAP.md`, so AI assistants reply in your language while keeping code identifiers, file paths, and commands verbatim.
 
 ### Adding Your Own Language (Drop-In Translations)
 1. Open the **Guide & Help** tab and click **Download `en.json` Template**.
 2. Ask your AI assistant to translate the text values (keep the JSON keys unchanged and update `_meta.code`, `_meta.name`, and `_meta.ai_language_name`).
-3. Drop the file (e.g., `de.json`, `es.json`, `fr.json`) into the locales folder shown in **Guide & Help** (`katopsis_data/locales/`, or `locales/` next to `katopsis.exe`).
-4. Refresh Katopsis — your language appears automatically in the selector, with English fallback for any missing keys.
+3. Paste the translated JSON into the in-app **Language Editor** and click **Save & Apply** (or drop the file, e.g. `de.json`, `es.json`, `fr.json`, into `katopsis_data/locales/` or `locales/` next to `katopsis.exe`).
+4. Your language appears immediately in the selector, with English fallback for any missing keys.
 
 ---
 
@@ -76,8 +79,9 @@ When you select a non-English language — or run `katopsis scan . --lang el` fr
   - **Module / Layer Flow** shows how major folders connect to each other.
   - **Architecture Health & Watchouts** flags import cycles, oversized/high-coupling files, and isolated modules.
 - **`Symbols & Routes`:** A searchable directory of every API endpoint (like `POST /api/login`) and public function/class in your project.
+- **`A/B Benchmark`:** Optional measurement tool (core scanning never needs an API key) to compare a Naked Agent against a Katopsis-equipped Agent on your project with live progress, paired charts, encrypted optional key storage, and self-contained AI-ready Markdown/JSON reports (`Anonymize for sharing` strips repo names, paths, prompts, and answers while keeping verifiable metrics and a SHA-256 hash).
 - **`Raw JSON`:** Structured data for developers and automation scripts.
-- **`Guide & Help`:** Built-in offline reference, CLI cheatsheet, and locale template download right inside the app.
+- **`Guide & Help`:** Built-in offline reference, CLI cheatsheet, and drop-in Language Editor right inside the app.
 
 ---
 
@@ -103,11 +107,16 @@ katopsis update                # Opt-in check for newer releases on GitHub
 
 ## Keep `AI_CODEBASE_MAP.md` Always Up to Date (Zero Manual Chores)
 
-You never have to remember to open the UI or re-scan manually. Because scans take `<1s` and are deterministic, keeping the map permanently fresh takes one line — with zero background daemon or MCP server:
+You never have to remember to open the UI or re-scan manually. Because scans are fast and deterministic, keeping the map permanently fresh takes one line with zero background daemon or MCP server:
 
-- **AI Agent Rule** (add to `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`):
+- **AI Agent Playbook** (added by **1-Click Auto-Setup**, `katopsis init .`, or **Copy Agent Rules** in the UI to `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`):
   ```markdown
-  Read `AI_CODEBASE_MAP.md` before exploring the repo. After structural changes (or before committing), run `katopsis scan .` to keep the map up to date.
+  ## Codebase Map (Katopsis)
+
+  - Read `AI_CODEBASE_MAP.md` first. It is deterministically generated from disk: answer architecture, entry-point, route, symbol, and dependency questions directly from it, and open source files only when line-level implementation details are needed.
+  - For deep work on a specific feature, symbol, or module (especially on large repos), fetch an on-demand focused slice instead of scanning dozens of files: `katopsis scan . --focus <term> --hops 2 --stdout`.
+  - For recent changes or PR reviews, run `katopsis diff . --stdout` (and `katopsis check .` to verify map freshness).
+  - After structural changes or before committing, refresh the map with `katopsis scan .`.
   ```
 - **Built-in Git `pre-commit` hook (1 command):**
   ```bash
@@ -128,9 +137,9 @@ You never have to remember to open the UI or re-scan manually. Because scans tak
 
 ## Privacy & Offline Guarantee
 
-Katopsis runs **100% locally** with zero telemetry, zero analytics, and zero background daemons. Your source code never leaves your machine. The only optional network request is the manual **Check Updates** button (or `katopsis update`), which queries the public GitHub Releases API directly.
+Katopsis scans **100% locally** with zero telemetry, zero analytics, and zero background daemons. Your source code never leaves your machine during scanning. Network calls happen only when you explicitly click **Check Updates** (`katopsis update`) or run a cloud LLM provider inside the optional **A/B Benchmark** tab.
 
-Local UI preferences (`state.json`) and drop-in translations (`locales/`) are stored cleanly inside a single OS data folder (`katopsis_data`):
+Local UI preferences (`state.json`), optional encrypted benchmark keys (`bench_secrets.json`, encrypted with OS DPAPI on Windows or an authenticated keystore on POSIX), and drop-in translations (`locales/`) are stored cleanly inside a single OS data folder (`katopsis_data`):
 - **Windows:** `%LOCALAPPDATA%\katopsis_data`
 - **macOS:** `~/Library/Application Support/katopsis_data`
 - **Linux:** `~/.local/share/katopsis_data`
@@ -146,7 +155,7 @@ No. Katopsis only writes `AI_CODEBASE_MAP.md` and links to your human instructio
 No. Katopsis ignores `.env` files and only extracts variable names (never values) from template files like `.env.example`.
 
 **Does Katopsis connect to the internet?**
-Never during scans or startup. The only network request is the strictly opt-in **Check Updates** button (or `katopsis update` command).
+Never during scans or startup. Network requests happen only when you explicitly click **Check Updates** (`katopsis update`) or run a cloud provider in the optional **A/B Benchmark** tab.
 
 **When should I re-run Katopsis?**
 You can automate it completely (via a 1-line rule in `AGENTS.md`/`CLAUDE.md` or a Git `pre-commit` hook), or re-run manually whenever you add new features, folders, or routes.

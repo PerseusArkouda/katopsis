@@ -6,7 +6,7 @@
 
 **Deterministic, zero-dependency codebase context mapper for AI coding agents.**
 
-Generates a compact, ground-truth `AI_CODEBASE_MAP.md` offline in under a second — via CLI or built-in standalone local UI.
+Generates a compact, ground-truth `AI_CODEBASE_MAP.md` offline, via CLI or built-in standalone local UI.
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#why-katopsis)
@@ -17,29 +17,37 @@ Generates a compact, ground-truth `AI_CODEBASE_MAP.md` offline in under a second
 
 ---
 
-Katopsis scans any repository (**Python, TypeScript/JS, PHP/Laravel, Flutter/Dart, Go, Rust, Java/Kotlin, C#, C/C++, Ruby, SQL, GraphQL, Protobuf**) and builds an architectural blueprint directly from your files on disk — so AI coding agents immediately know where everything lives, how modules connect, and which commands are verified without burning context window reading files one by one.
+Katopsis scans any repository (**Python, TypeScript/JS, PHP/Laravel, Flutter/Dart, Go, Rust, Java/Kotlin, C#, C/C++, Ruby, SQL, GraphQL, Protobuf**) and builds an architectural blueprint directly from your files on disk, so AI coding agents immediately know where everything lives, how modules connect, and which commands are verified without burning context window reading files one by one.
 
-### Measured Impact (Initial Orientation Checks)
+### Verified Paired A/B Benchmark Results
 
-- **26–48% less context** compared to standard directory tree + README orientation (initial static-context checks)
-- **14/15** orientation questions answered from the map alone
-- **0.14–0.66s** scan times with **byte-identical** reruns
+All runs below use **cold scans** (cache disabled), **isolated Arm A** (naked agent cannot read `AI_CODEBASE_MAP.md`), and bill **100% of map generation time and map tokens to Arm B**:
 
-> Want to verify net token/time impact on **your own** codebase (including cold map-generation overhead and negative cases)? Run the open paired A/B harness in **[`benchmarks/README.md`](benchmarks/README.md)** (`--anonymize` supported for private/enterprise repos).
+| Repo Scale | Runner / Model | Mode | Total Tokens | Uncached Tokens | Wall Time | Tool Calls | Score (A -> B) | Verdict (`SHA-256`) |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| **2,418 files / 263K LOC** | `agy-cli` (3 runs/task) | Focus* | **-87.8%** | **-82.8%** | **-72.1%** | **-96.5%** | `0.89 -> 1.00` (100% pass) | NET POSITIVE (`2675710d822d`) |
+| **2,418 files / 263K LOC** | `codex-cli` (3 runs/task) | Focus* | **-74.7%** | **-11.6%** | **-61.4%** | **-100.0%** | `0.73 -> 0.98` (100% pass) | NET POSITIVE (`a75f509b901d`) |
+| **FastAPI (3,055 files)** | `gemini-3.1-flash-lite` (1 run/task) | Full Map | +39.0% | **-46.8%** | **-51.7%** | **-82.1%** | `0.45 -> 0.91` | NET POSITIVE (`1699adf7a00b`) |
+| **FastAPI (3,055 files)** | `gemini-3.1-flash-lite` (1 run/task) | Focus | **-60.4%** | **-62.8%** | **-68.9%** | **-100.0%** | `0.45 -> 0.91` | NET POSITIVE (`23c5e832045e`) |
+| **Katopsis (76 files)** | `codex-cli` (1 run/task) | Full Map | **-46.1%** | **-0.3%** | **-45.9%** | **-85.7%** | `0.73 -> 0.84` | NET POSITIVE (`682170e6c140`) |
+
+*\*In the 263K-LOC runs, `auto_onboarding` had no focus query and ran pure Full Map: on `agy-cli` it achieved `-92.5%` total tokens, `-86.3%` uncached tokens, `-75.9%` wall time, and `0.56 -> 1.00` score.*
+
+> **Honest caveat:** Outcomes depend heavily on both the underlying model and the agent harness. Stronger frontier models and capable tool-using agents tend to gain much more than smaller local models. Measure net impact (including negative cases) on **your own** repository via the built-in **A/B Benchmark** UI tab or **[`benchmarks/README.md`](benchmarks/README.md)** (`--anonymize` supported for private/enterprise repos).
 
 ---
 
 ## Visual Local UI
 
-Run `katopsis ui` (or double-click the standalone binary) to launch a clean standalone app window — inspect your project, adjust token budgets, switch UI & AI response language, manage recent projects, copy a ready-to-paste AI prompt, or explore dependency hubs visually — 100% offline.
+Run `katopsis ui` (or double-click the standalone binary) to launch a clean standalone app window. Inspect your project, adjust token budgets, switch UI & AI response language, add drop-in translations with the built-in editor, manage recent projects, copy agent rules or a ready-to-paste AI prompt, explore dependency hubs visually, or run the optional paired A/B Benchmark tab. Core scanning is 100% offline.
 
-![Katopsis Local UI — Codebase Map & Project Snapshot](docs/assets/ui-map.png)
+![Katopsis Local UI: Codebase Map & Project Snapshot](docs/assets/ui-map.png)
 
 <details>
 <summary><strong>View Architecture &amp; Dependency Hubs Tab</strong></summary>
 <br />
 
-![Katopsis Local UI — Dependency Hubs & Layer Flow](docs/assets/ui-hubs.png)
+![Katopsis Local UI: Dependency Hubs & Layer Flow](docs/assets/ui-hubs.png)
 
 </details>
 
@@ -47,11 +55,13 @@ Run `katopsis ui` (or double-click the standalone binary) to launch a clean stan
 
 ## Why Katopsis?
 
-- **100% Deterministic & Grounded:** Built via AST and static analysis directly from disk — zero LLM calls, zero hallucinations, byte-identical output for clean diffs.
+- **100% Deterministic & Grounded:** Built via AST and static analysis directly from disk: zero LLM calls, zero hallucinations, byte-identical output for clean diffs.
 - **Zero Required Dependencies:** Pure Python 3.10+ standard library core. Fast enough for pre-commit hooks, CI drift checks, and 2,000+ file monorepos.
-- **Adaptive Token Budget:** Automatically scales detail (`full`, `balanced`, `hierarchical`) and collapses repeated versioned sibling files (e.g., `pane-v7..v20`) so critical modules stay visible even under tight budgets.
-- **Stack-, Route- & Graph-Aware:** Detects languages, frameworks, monorepo workspaces, verified scripts/commands, HTTP routes (FastAPI, Flask, Django, Express, Next.js App Router, Laravel, Spring, Gin, Axum, ASP.NET), and production-only dependency hubs (`tsconfig.json` aliases, PHP PSR-4, Dart `package:` imports, Python/JS/Rust/Go imports).
-- **Multi-Language UI & AI Response Directive:** Built-in English and Greek UI plus drop-in JSON translation auto-discovery. Selecting a non-English language (or passing `--lang`) automatically embeds an `AI Response Language` directive in `AI_CODEBASE_MAP.md` so AI assistants reply in your language while keeping code identifiers verbatim.
+- **Production-Focused Adaptive Token Budget:** Automatically scales detail (`full`, `balanced`, `hierarchical`), filters auxiliary docs/examples/tutorials from effective file counts and hub rankings, and collapses repeated versioned sibling files (e.g., `pane-v7..v20`) so critical source modules stay visible even under tight budgets.
+- **Stack-, Route- & Graph-Aware:** Detects languages, frameworks, monorepo workspaces, verified scripts/commands, HTTP routes (FastAPI, Flask, Django, Express, Next.js App Router, Laravel, Spring, Gin, Axum, ASP.NET), data models/schemas, and production-only dependency hubs with **direct file-to-file `imports:` and `used by:` edges** (`tsconfig.json` aliases, PHP PSR-4, Dart `package:` imports, Python/JS/Rust/Go imports).
+- **Tiered Precision Focus Slicing & Agent Playbook:** `--focus` ranks exact path/stem/symbol matches ahead of broad signatures, `AI_CODEBASE_MAP.md` embeds a compact `Agent Usage` line, and `katopsis init` / UI **Copy Agent Rules** give agents a concise playbook for on-demand `--focus`, `diff`, `check`, and `scan`.
+- **Optional Paired A/B Benchmark Suite (CLI + UI):** Built-in harness to measure real token, wall-time, tool-call, and accuracy deltas against a naked agent on your own repos, with self-contained AI-ready reports and one-click anonymization (`SHA-256` hash). Core scanning never requires any API key.
+- **Multi-Language UI & AI Response Directive:** Built-in English and Greek UI plus an in-app drop-in JSON Language Editor (copy/paste JSON + Save & Apply). Selecting a non-English language (or passing `--lang`) automatically embeds an `AI Response Language` directive in `AI_CODEBASE_MAP.md` so AI assistants reply in your language while keeping code identifiers verbatim.
 - **Respects Your Rules:** Never modifies or replaces `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`. Links to them at the top of the map as authoritative instructions.
 - **Cross-Platform CLI + Standalone UI:** Works identically on Windows, macOS, and Linux, launching in a clean Chromium `--app` window (zero extra dependencies, automatic browser fallback) or via optional `--desktop` pywebview mode.
 
@@ -122,7 +132,7 @@ katopsis scan /path/to/repo --budget 6000
 # Export structured JSON to stdout
 katopsis scan . --format json --stdout
 
-# Verify AI_CODEBASE_MAP.md is up to date (exits 1 on drift — ideal for CI/pre-commit)
+# Verify AI_CODEBASE_MAP.md is up to date (exits 1 on drift, ideal for CI/pre-commit)
 katopsis check .
 katopsis check . --fast   # Instant stale check via Git HEAD SHA & status
 
@@ -141,11 +151,16 @@ katopsis update --apply
 
 ## Keep `AI_CODEBASE_MAP.md` Always Up to Date (Zero Manual Chores)
 
-You never have to remember to open the UI or re-scan manually. Because scans take `<1s` and are deterministic, keeping the map permanently fresh takes one line — with zero background daemon or MCP server:
+You never have to remember to open the UI or re-scan manually. Because scans are fast and deterministic, keeping the map permanently fresh takes one line with zero background daemon or MCP server:
 
-- **AI Agent Rule** (add to `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`):
+- **AI Agent Playbook** (automatically added by `katopsis init .` or **Copy Agent Rules** in the UI to `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`):
   ```markdown
-  Read `AI_CODEBASE_MAP.md` before exploring the repo. After structural changes (or before committing), run `katopsis scan .` to keep the map up to date.
+  ## Codebase Map (Katopsis)
+
+  - Read `AI_CODEBASE_MAP.md` first. It is deterministically generated from disk: answer architecture, entry-point, route, symbol, and dependency questions directly from it, and open source files only when line-level implementation details are needed.
+  - For deep work on a specific feature, symbol, or module (especially on large repos), fetch an on-demand focused slice instead of scanning dozens of files: `katopsis scan . --focus <term> --hops 2 --stdout`.
+  - For recent changes or PR reviews, run `katopsis diff . --stdout` (and `katopsis check .` to verify map freshness).
+  - After structural changes or before committing, refresh the map with `katopsis scan .`.
   ```
 - **Built-in Git `pre-commit` hook (1 command):**
   ```bash
@@ -170,8 +185,8 @@ Katopsis ships with **English (`en`)** and **Greek (`el`)** out of the box, and 
 
 1. Open the **Guide & Help** tab in the UI and click **Download `en.json` Template**.
 2. Ask your AI assistant to translate the values (keeping the JSON keys intact and updating `_meta.code`, `_meta.name`, and `_meta.ai_language_name`).
-3. Drop the file (e.g., `de.json`, `es.json`, `fr.json`) into `katopsis_data/locales/` (see the **Guide & Help** tab or OS paths in [Privacy & Offline Guarantee](#privacy--offline-guarantee) below), or `locales/` next to `katopsis.exe` for portable use.
-4. Refresh the UI — your language appears automatically in the top-right selector, with automatic English fallback for any missing keys.
+3. Paste the translated JSON directly into the built-in **Language Editor** and click **Save & Apply** (or drop the file, e.g. `de.json`, `es.json`, `fr.json`, into `katopsis_data/locales/` or `locales/` next to `katopsis.exe`).
+4. Your language appears immediately in the top-right selector, with automatic English fallback for any missing keys.
 
 ---
 
@@ -179,23 +194,24 @@ Katopsis ships with **English (`en`)** and **Greek (`el`)** out of the box, and 
 
 | Section | Contents |
 | :--- | :--- |
-| **1. Snapshot & Ground Rules** | Git branch/HEAD/dirty status, file & LOC scale, active detail tier, optional AI response language directive, filtered/omitted lockfiles, and pointers to human instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`). |
+| **1. Snapshot & Ground Rules** | Git branch/HEAD/dirty status, file & LOC scale, active detail tier, compact `Agent Usage` directive, optional AI response language directive, filtered/omitted lockfiles, and pointers to human instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`). |
 | **2. Tech Stack & Commands** | Language breakdown, frameworks, monorepo workspaces, manifests, and verified build/test/lint commands. |
 | **3. Directory Topology** | Path-compressed, role-annotated directory tree with automatic depth and breadth budgeting. |
 | **4. Entry Points, Routes, Schemas & Symbols** | App entry points, HTTP/API routes with file & line numbers, extracted data models/schemas (Pydantic, SQLAlchemy, dataclass, Prisma, SQL, Drizzle, TypeORM, GraphQL, Protobuf), and centrality-ranked exported symbols. |
-| **5. Dependency Hubs, Flow & Watchouts** | Production-only internal backbone files (excluding test, proof, generated, and vendored code), module/layer dependency flow, and optional Architecture Watchouts (import cycles, oversized/coupled files, isolated modules). |
+| **5. Dependency Hubs, Flow & Watchouts** | Production-only internal backbone files (excluding test, proof, docs, generated, and vendored code) with direct file-to-file `imports:` and `used by:` edges, Focus/Entry-Point dependency graphs, module/layer flow, and optional Architecture Watchouts (import cycles, oversized/coupled files, isolated modules). |
 | **6. Recent Git Context** | Working tree changes, recent commits, and meaningful churn hotspots (2+ touches). |
 
 ---
 
 ## Privacy & Offline Guarantee
 
-- **100% Offline Scanning:** `katopsis scan`, `katopsis check`, and UI startup make **zero network calls** — zero telemetry, zero analytics, and zero background daemons. Your source code never leaves your machine.
-- **Strictly Opt-In Updates:** The only network request is the explicit `katopsis update` command (or clicking **Check Updates** in the UI), which queries the public GitHub Releases API over HTTPS.
+- **100% Offline Scanning:** `katopsis scan`, `katopsis check`, and UI startup make **zero network calls**: zero telemetry, zero analytics, and zero background daemons. Your source code never leaves your machine during scanning.
+- **Strictly Opt-In Network Actions:** Network requests happen only when you explicitly run `katopsis update` / click **Check Updates** (GitHub Releases API over HTTPS), or when you explicitly run a cloud LLM provider inside the optional **A/B Benchmark** tab.
+- **Encrypted Local Key Storage (Optional):** If you choose to remember an API key for the optional **A/B Benchmark** tab, Katopsis encrypts it inside your OS user data folder (`bench_secrets.json` via Windows DPAPI or an authenticated POSIX keystore) and never writes keys inside repositories.
 - **No Secret Reading:** Skips `.env` and `.env.*` files completely (only extracts variable names, never values, from explicit templates like `.env.example`).
 - **Local UI Security:** Binds to `127.0.0.1` by default, with per-session CSRF token protection, strict `Host`/`Origin` validation, and Content Security Policy headers.
 
-Local UI preferences (`state.json`) and drop-in translations (`locales/`) are stored cleanly inside a single OS data folder (`katopsis_data`):
+Local UI preferences (`state.json`), optional encrypted benchmark keys (`bench_secrets.json`), and drop-in translations (`locales/`) are stored cleanly inside a single OS data folder (`katopsis_data`):
 - **Windows:** `%LOCALAPPDATA%\katopsis_data`
 - **macOS:** `~/Library/Application Support/katopsis_data`
 - **Linux:** `~/.local/share/katopsis_data`
@@ -204,10 +220,10 @@ Local UI preferences (`state.json`) and drop-in translations (`locales/`) are st
 
 ## Contributing
 
-Contributions are welcome — especially new language extractors, framework route detectors, UI improvements, and locale translations. Read **[CONTRIBUTING.md](CONTRIBUTING.md)** to get started.
+Contributions are welcome, especially new language extractors, framework route detectors, UI improvements, locale translations, and anonymized benchmark reports. Read **[CONTRIBUTING.md](CONTRIBUTING.md)** to get started.
 
 ---
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT: see [LICENSE](LICENSE).
