@@ -30,15 +30,16 @@ def get_extractor(language: str) -> BaseExtractor:
     return _REGISTRY.get(language, _FALLBACK)
 
 
-def extract_file(item: DiscoveredFile) -> FileRecord:
+def extract_file(item: DiscoveredFile, *, content: str | None = None) -> FileRecord:
     """Extract symbols, imports, and routes using preloaded content when available."""
-    if item.content is not None:
-        content = item.content
-    else:
-        try:
-            content = Path(item.abs_path).read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            content = ""
+    if content is None:
+        if item.content is not None:
+            content = item.content
+        else:
+            try:
+                content = Path(item.abs_path).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                content = ""
 
     extractor = get_extractor(item.language)
     result: ExtractionResult = extractor.extract(content, item.rel_path, item.language)

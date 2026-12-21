@@ -27,7 +27,7 @@ from katopsis.models import (
     GitContext,
     RouteInfo,
 )
-from katopsis.schemas import extract_data_models
+from katopsis.schemas import SCHEMA_LANGUAGES, extract_data_models
 from katopsis.slicer import find_focus_seeds, slice_codebase_map
 from katopsis.stack import detect_stack
 
@@ -84,25 +84,35 @@ def scan_codebase(config: ScanConfig) -> CodebaseMap:
 
     if cache_misses:
         cache_dirty = True
-        max_workers = config.workers or min(8, max(1, len(cache_misses)))
 
         def _extract_bundle(item: DiscoveredFile) -> tuple[FileRecord, list[DataModelInfo]]:
-            rec = extract_file(item)
             text = item.content
             if text is None:
                 try:
                     text = Path(item.abs_path).read_text(encoding="utf-8", errors="replace")
                 except OSError:
                     text = ""
+            rec = extract_file(item, content=text)
             models = (
-                []
-                if item.is_test or is_auxiliary_path(item.rel_path)
-                else extract_data_models(text, item.rel_path, item.language)
+                extract_data_models(text, item.rel_path, item.language)
+                if (
+                    item.language in SCHEMA_LANGUAGES
+                    and not item.is_test
+                    and not is_auxiliary_path(item.rel_path)
+                )
+                else []
             )
             return rec, models
 
-        with ThreadPoolExecutor(max_workers=max_workers) as pool:
-            extracted = list(pool.map(_extract_bundle, cache_misses))
+        needs_io = any(item.content is None for item in cache_misses)
+        if (config.workers is not None and config.workers > 1) or (
+            config.workers is None and needs_io and len(cache_misses) > 1
+        ):
+            max_workers = config.workers or min(8, len(cache_misses))
+            with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                extracted = list(pool.map(_extract_bundle, cache_misses))
+        else:
+            extracted = [_extract_bundle(item) for item in cache_misses]
         for item, (rec, models) in zip(cache_misses, extracted):
             file_records.append(rec)
             data_models.extend(models)

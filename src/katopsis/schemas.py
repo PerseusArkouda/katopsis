@@ -8,6 +8,10 @@ from katopsis.models import DataModelInfo
 
 _MAX_FIELDS = 8
 
+SCHEMA_LANGUAGES: frozenset[str] = frozenset(
+    {"Python", "Prisma", "SQL", "TypeScript", "JavaScript", "GraphQL", "Protobuf"}
+)
+
 _PRISMA_MODEL_RE = re.compile(r"^\s*model\s+([A-Za-z_]\w*)\s*\{([\s\S]*?)^\s*\}", re.MULTILINE)
 _SQL_TABLE_RE = re.compile(
     r"CREATE\s+(?:OR\s+REPLACE\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z0-9_.\"`]+)\s*\(([\s\S]*?)\)\s*;",
@@ -68,6 +72,11 @@ def _decorator_name(dec: ast.expr) -> str:
 
 
 def _extract_python_models(content: str, rel_path: str) -> list[DataModelInfo]:
+    if "class " not in content or not any(
+        tok in content
+        for tok in ("BaseModel", "BaseSettings", "__tablename__", "Base", "Model", "dataclass")
+    ):
+        return []
     try:
         tree = ast.parse(content, filename=rel_path)
     except (SyntaxError, RecursionError, MemoryError, ValueError):
@@ -126,6 +135,8 @@ def _extract_python_models(content: str, rel_path: str) -> list[DataModelInfo]:
 
 
 def _extract_prisma_models(content: str, rel_path: str) -> list[DataModelInfo]:
+    if "model " not in content:
+        return []
     models: list[DataModelInfo] = []
     for m in _PRISMA_MODEL_RE.finditer(content):
         name = m.group(1)
@@ -153,6 +164,8 @@ def _extract_prisma_models(content: str, rel_path: str) -> list[DataModelInfo]:
 
 
 def _extract_sql_tables(content: str, rel_path: str) -> list[DataModelInfo]:
+    if "table" not in content.lower():
+        return []
     cleaned = mask_comments_and_strings(
         content, c_style=False, sql_style=True, backtick_strings=False, mask_strings=False
     )
@@ -186,6 +199,8 @@ def _extract_sql_tables(content: str, rel_path: str) -> list[DataModelInfo]:
 
 
 def _extract_ts_models(content: str, rel_path: str) -> list[DataModelInfo]:
+    if not any(tok in content for tok in ("pgTable", "mysqlTable", "sqliteTable", "@Entity")):
+        return []
     no_comments = mask_comments_and_strings(
         content, c_style=True, backtick_strings=True, mask_strings=False
     )
@@ -248,6 +263,8 @@ def _extract_gql_models(content: str, rel_path: str) -> list[DataModelInfo]:
 
 
 def _extract_proto_models(content: str, rel_path: str) -> list[DataModelInfo]:
+    if "message " not in content:
+        return []
     no_comments = mask_comments_and_strings(
         content, c_style=True, backtick_strings=False, mask_strings=False
     )

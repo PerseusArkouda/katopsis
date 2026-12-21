@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import stat
 import subprocess
 from pathlib import Path
 
@@ -448,10 +449,10 @@ def discover_files_detailed(
             continue
 
         abs_path = root / rel_path
-        if not abs_path.is_file():
-            continue
         try:
-            st = abs_path.stat()
+            st = os.stat(abs_path)
+            if not stat.S_ISREG(st.st_mode):
+                continue
             size_bytes = st.st_size
             mtime_ns = st.st_mtime_ns
         except OSError:

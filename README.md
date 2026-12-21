@@ -12,7 +12,7 @@ Generates a compact, ground-truth `AI_CODEBASE_MAP.md` offline, via CLI or built
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#why-katopsis)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey.svg)](LICENSE)
 [![Latest Release](https://img.shields.io/github/v/release/PerseusArkouda/katopsis)](https://github.com/PerseusArkouda/katopsis/releases/latest)
-[![PyPI](https://img.shields.io/pypi/v/katopsis)](https://pypi.org/project/katopsis/)
+[![PyPI](https://img.shields.io/pypi/v/katopsis.svg?color=blue)](https://pypi.org/project/katopsis/)
 
 </div>
 
@@ -198,7 +198,7 @@ You never have to remember to open the UI or re-scan manually. Because scans are
   ```yaml
   repos:
     - repo: https://github.com/PerseusArkouda/katopsis
-      rev: v0.7.1
+      rev: v0.7.2
       hooks:
         - id: katopsis-scan   # or katopsis-check
   ```

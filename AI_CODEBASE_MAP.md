@@ -2,13 +2,13 @@
 # Codebase Map: `katopsis`
 
 ## 1. Snapshot & Ground Rules
-- **Git:** branch `main` @ `947428a` (dirty (8 changes))
-- **Scale:** 77 files, 19,822 LOC | **Detail Tier:** `full` (budget: 10,000 tokens)
+- **Git:** branch `main` @ `074b7a7` (dirty (12 changes))
+- **Scale:** 79 files, 19,923 LOC | **Detail Tier:** `full` (budget: 10,000 tokens)
 - **Agent Usage:** Deterministic map from disk; answer structure, symbol, and dependency questions directly before opening files. Drill down on demand: `katopsis scan . --focus <term> --hops 2 --stdout` | `katopsis diff . --stdout`
 - **Human Instructions (Authoritative — Read First):** `AGENTS.md`, `CONTRIBUTING.md`, `README.md`
 
 ## 2. Tech Stack, Workspaces & Commands
-- **Languages:** Python (80.5%), JavaScript (11.0%), CSS (5.6%), HTML (2.9%)
+- **Languages:** Python (80.6%), JavaScript (11.0%), CSS (5.6%), HTML (2.9%)
 - **Frameworks & Tools:** pytest
 - **Manifests:** `pyproject.toml`
 - **Verified Commands:**
@@ -19,8 +19,10 @@
 
 ## 3. Directory Topology
 ```text
-├── .github/workflows/
-│   ├── ci.yml [config]
+├── .github/
+│   ├── workflows/
+│   │   ├── ci.yml [config]
+│   │   └── release.yml [config]
 │   └── release.yml [config]
 ├── benchmarks/ [docs/examples: 9 files, Python]
 ├── docs/USER_GUIDE.md [docs]
@@ -93,6 +95,7 @@
 ├── .gitignore
 ├── .pre-commit-hooks.yaml [config]
 ├── AGENTS.md [docs]
+├── CHANGELOG.md [docs]
 ├── CONTRIBUTING.md [docs]
 ├── LICENSE
 ├── README.md [docs]
@@ -118,9 +121,9 @@
   - `[dataclass]` `UpdateInfo` (`src/katopsis/updater.py:39`): current_version: str, latest_version: str, update_available: bool, release_url: str, is_frozen: bool
 - **Core Modules & Exported Symbols:**
   - **`src/katopsis/models.py`** (128 LOC): `class SymbolInfo`; `class RouteInfo`; `class DataModelInfo`; `class DiscoveredFile`; `class FileRecord`; `class GitCommit`; `class GitContext`; `class StackInfo`; `class HealthReport`; `class CodebaseMap  # methods: to_dict`
-  - **`src/katopsis/discovery.py`** (524 LOC): `def is_auxiliary_path(rel_path: str) -> bool`; `def discover_files_detailed(root: Path, max_file_size: int, extra_ignores: set[str] | None, cache_entries: dict[str...) -> tuple[list[DiscoveredFile], list[str]]`; `def discover_files(root: Path, max_file_size: int, extra_ignores: set[str] | None) -> list[DiscoveredFile]`; `IGNORED_DIRS`; `IGNORED_FILES`; `BINARY_EXTENSIONS`; `EXT_TO_LANGUAGE`; `FILENAME_TO_LANGUAGE`; `CONFIG_EXTENSIONS`; `ENTRYPOINT_BASENAMES`; `AUXILIARY_DIRS`
+  - **`src/katopsis/discovery.py`** (525 LOC): `def is_auxiliary_path(rel_path: str) -> bool`; `def discover_files_detailed(root: Path, max_file_size: int, extra_ignores: set[str] | None, cache_entries: dict[str...) -> tuple[list[DiscoveredFile], list[str]]`; `def discover_files(root: Path, max_file_size: int, extra_ignores: set[str] | None) -> list[DiscoveredFile]`; `IGNORED_DIRS`; `IGNORED_FILES`; `BINARY_EXTENSIONS`; `EXT_TO_LANGUAGE`; `FILENAME_TO_LANGUAGE`; `CONFIG_EXTENSIONS`; `ENTRYPOINT_BASENAMES`; `AUXILIARY_DIRS`
   - **`src/katopsis/budget.py`** (95 LOC): `class BudgetPlan`; `def estimate_tokens(text: str) -> int`; `def count_effective_files(files: list[Any]) -> int`; `def compute_budget_plan(total_files: int, budget_tokens: int) -> BudgetPlan`
-  - **`src/katopsis/engine.py`** (157 LOC): `class ScanConfig`; `def scan_codebase(config: ScanConfig) -> CodebaseMap`
+  - **`src/katopsis/engine.py`** (167 LOC): `class ScanConfig`; `def scan_codebase(config: ScanConfig) -> CodebaseMap`
   - **`src/katopsis/renderer.py`** (541 LOC): `def render_markdown(cmap: CodebaseMap) -> str`; `def render_json(cmap: CodebaseMap) -> str`
   - **`src/katopsis/extractors/base.py`** (161 LOC): `class ExtractionResult`; `class BaseExtractor(ABC)  # methods: extract`; `def mask_comments_and_strings(text: str, *, c_style: bool, hash_style: bool, sql_style: bool, backtick_strings: bool,...) -> str`; `def line_number_at(text: str, offset: int) -> int`
   - **`src/katopsis/storage.py`** (298 LOC): `def get_data_dir() -> Path`; `def get_state_path() -> Path`; `def get_window_size(state: dict[str, Any] | None) -> tuple[int, int]`; `def load_state(state_path: Path | None) -> dict[str, Any]`; `def save_state(patch: dict[str, Any], state_path: Path | None) -> dict[str, Any]`; `def record_scanned_project(project_path: Path, state_path: Path | None) -> dict[str, Any]`; `def record_project_prefs(project_path: Path, *, budget: int, ignores: str, include_git: bool, focus: str, state_...) -> dict[str, Any]`; `def cleanup_legacy_app_profiles(*, data_dir: Path | None, home_dir: Path | None) -> None`; `MAX_RECENT_PATHS`; `MAX_PROJECT_PREFS`; `DEFAULT_WINDOW_WIDTH`; `DEFAULT_WINDOW_HEIGHT`
@@ -138,13 +141,13 @@
   - **`src/katopsis/cache.py`** (173 LOC): `def get_cache_path(root: Path) -> Path`; `def load_repo_cache(root: Path) -> dict[str, dict[str, Any]]`; `def save_repo_cache(root: Path, entries: dict[str, dict[str, Any]]) -> None`; `def is_cache_hit(entry: dict[str, Any] | None, size_bytes: int, mtime_ns: int) -> bool`; `def cache_entry_to_models(entry: dict[str, Any]) -> list[DataModelInfo]`; `def cache_entry_to_record(item: DiscoveredFile, entry: dict[str, Any]) -> FileRecord`; `def record_to_cache_entry(item: DiscoveredFile, record: FileRecord, data_models: list[DataModelInfo] | None) -> dict[str, Any]`; `CACHE_SCHEMA`
   - **`src/katopsis/secrets_store.py`** (307 LOC): `def get_secrets_path(data_dir: Path | None) -> Path`; `def save_api_key(provider: str, api_key: str, *, data_dir: Path | None) -> None`; `def load_api_key(provider: str, *, data_dir: Path | None) -> str`; `def delete_api_key(provider: str, *, data_dir: Path | None) -> bool`; `def list_saved_providers(providers: tuple[str, ...], *, data_dir: Path | None) -> dict[str, bool]`
   - **`src/katopsis/diff_mode.py`** (159 LOC): `def collect_changed_files(root: Path, base: str) -> tuple[list[str], str]`; `def build_diff_map(root: Path, *, base: str, hops: int, budget_tokens: int, lang: str, extra_ignores: set[...) -> tuple[CodebaseMap, dict[str, Any]]`; `def render_diff_markdown(diff_cmap: CodebaseMap, meta: dict[str, Any]) -> str`
-  - **`src/katopsis/extractors/__init__.py`** (68 LOC): `def register_extractor(extractor: BaseExtractor) -> None`; `def get_extractor(language: str) -> BaseExtractor`; `def extract_file(item: DiscoveredFile) -> FileRecord`
+  - **`src/katopsis/extractors/__init__.py`** (69 LOC): `def register_extractor(extractor: BaseExtractor) -> None`; `def get_extractor(language: str) -> BaseExtractor`; `def extract_file(item: DiscoveredFile, *, content: str | None) -> FileRecord`
   - **`src/katopsis/extractors/python_ast.py`** (313 LOC): `class PythonAstExtractor(BaseExtractor)  # methods: extract`; `HTTP_METHODS`
+  - **`src/katopsis/schemas.py`** (318 LOC): `def extract_data_models(content: str, rel_path: str, language: str) -> list[DataModelInfo]`; `SCHEMA_LANGUAGES`
   - **`src/katopsis/workspaces.py`** (222 LOC): `def discover_workspace_dirs(root: Path) -> list[Path]`; `def scan_workspaces(root: Path, *, budget_tokens: int, sub_budget_tokens: int, include_git: bool, lang: str...) -> dict[str, Any]`
   - **`src/katopsis/extractors/generic.py`** (64 LOC): `class GenericExtractor(BaseExtractor)  # methods: extract`
   - **`src/katopsis/extractors/lexical.py`** (416 LOC): `class LexicalExtractor(BaseExtractor)  # methods: extract`
   - **`src/katopsis/git_info.py`** (104 LOC): `def collect_git_context(root: Path, recent_limit: int, churn_commits: int, top_churn: int) -> GitContext`
-  - **`src/katopsis/schemas.py`** (301 LOC): `def extract_data_models(content: str, rel_path: str, language: str) -> list[DataModelInfo]`
   - **`scripts/audit_scan.py`** (110 LOC): `def audit(target: Path, budget: int) -> int`
   - **`scripts/build_binary.py`** (34 LOC): `def main() -> None`
 
@@ -152,10 +155,10 @@
 - **Core Dependency Hubs (most imported internally):**
   - `src/katopsis/models.py` (imported by 16, imports 0, score 51.5) | used by: `src/katopsis/discovery.py`, `src/katopsis/engine.py`, `src/katopsis/renderer.py`, `src/katopsis/extractors/base.py`, `src/katopsis/slicer.py` (+11)
   - `src/katopsis/budget.py` (imported by 8, imports 1, score 25.4) | imports: `src/katopsis/discovery.py` | used by: `src/katopsis/engine.py`, `src/katopsis/renderer.py`, `src/katopsis/slicer.py`, `src/katopsis/ui/server.py`, `src/katopsis/cli.py` (+3)
-  - `src/katopsis/discovery.py` (imported by 7, imports 1, score 25.49) | imports: `src/katopsis/models.py` | used by: `src/katopsis/budget.py`, `src/katopsis/engine.py`, `src/katopsis/renderer.py`, `src/katopsis/slicer.py`, `src/katopsis/graph.py` (+2)
+  - `src/katopsis/discovery.py` (imported by 7, imports 1, score 25.46) | imports: `src/katopsis/models.py` | used by: `src/katopsis/budget.py`, `src/katopsis/engine.py`, `src/katopsis/renderer.py`, `src/katopsis/slicer.py`, `src/katopsis/graph.py` (+2)
   - `src/katopsis/engine.py` (imported by 6, imports 12, score 18.7) | imports: `src/katopsis/models.py`, `src/katopsis/discovery.py`, `src/katopsis/budget.py`, `src/katopsis/slicer.py`, `src/katopsis/stack.py` (+7) | used by: `src/katopsis/ui/server.py`, `src/katopsis/cli.py`, `src/katopsis/onboarding.py`, `src/katopsis/diff_mode.py`, `src/katopsis/workspaces.py` (+1)
   - `src/katopsis/renderer.py` (imported by 6, imports 4, score 18.7) | imports: `src/katopsis/models.py`, `src/katopsis/discovery.py`, `src/katopsis/budget.py`, `src/katopsis/__init__.py` | used by: `src/katopsis/ui/server.py`, `src/katopsis/cli.py`, `src/katopsis/onboarding.py`, `src/katopsis/diff_mode.py`, `src/katopsis/workspaces.py` (+1)
-  - `src/katopsis/extractors/base.py` (imported by 5, imports 1, score 16.4) | imports: `src/katopsis/models.py` | used by: `src/katopsis/extractors/__init__.py`, `src/katopsis/extractors/python_ast.py`, `src/katopsis/extractors/generic.py`, `src/katopsis/extractors/lexical.py`, `src/katopsis/schemas.py`
+  - `src/katopsis/extractors/base.py` (imported by 5, imports 1, score 16.4) | imports: `src/katopsis/models.py` | used by: `src/katopsis/extractors/__init__.py`, `src/katopsis/extractors/python_ast.py`, `src/katopsis/schemas.py`, `src/katopsis/extractors/generic.py`, `src/katopsis/extractors/lexical.py`
   - `src/katopsis/__init__.py` (imported by 5, imports 0, score 15.0) | used by: `src/katopsis/renderer.py`, `src/katopsis/ui/server.py`, `src/katopsis/cli.py`, `src/katopsis/updater.py`, `src/katopsis/cache.py`
   - `src/katopsis/storage.py` (imported by 4, imports 0, score 16.2) | used by: `src/katopsis/ui/server.py`, `src/katopsis/i18n.py`, `src/katopsis/cache.py`, `src/katopsis/secrets_store.py`
   - `src/katopsis/hooks.py` (imported by 3, imports 0, score 11.8) | used by: `src/katopsis/ui/server.py`, `src/katopsis/cli.py`, `src/katopsis/onboarding.py`
@@ -176,8 +179,9 @@
   - Large/coupled file: `src/katopsis/renderer.py` (541 LOC, 6 in / 4 out)
 
 ## 6. Recent Git Context
-- **Working Tree Changes:** `M  README.md`, `M  docs/USER_GUIDE.md`, `M  pyproject.toml`, `M  src/katopsis/cli.py`, `M  src/katopsis/ui/server.py`, `M  src/katopsis/ui/static/app.js`, `M  src/katopsis/ui/static/index.html`, `M  tests/test_ui_security.py`
+- **Working Tree Changes:** `A  .github/release.yml`, `A  CHANGELOG.md`, `M  .github/workflows/release.yml`, `M  AGENTS.md`, `M  README.md`, `M  docs/USER_GUIDE.md`, `M  pyproject.toml`, `M  src/katopsis/discovery.py`, `M  src/katopsis/engine.py`, `M  src/katopsis/extractors/__init__.py`, `M  src/katopsis/schemas.py`, `M  src/katopsis/ui/static/index.html`
 - **Recent Commits:**
+  - `074b7a7` (2026-12-21) feat(ui): add --network-access for LAN/VPN/Tailscale access (closes #3)
   - `947428a` (2026-12-21) ci: add PyPI Trusted Publishing and uvx/pip quick start
   - `f84f794` (2026-12-21) docs: clarify benchmark task scope and surface FastAPI total tokens note
   - `e748857` (2026-12-21) docs: AI_CODEBASE_MAP.md uploaded for reference
@@ -185,5 +189,4 @@
   - `9d5c299` (2026-12-21) docs: compact benchmark table in README
   - `f33e783` (2026-12-21) release: v0.7.0 - A/B benchmark suite, dependency edges in map, agent playbook, and UI upgrades
   - `921dc3c` (2026-12-21) release: v0.7.0 - A/B benchmark suite, dependency edges in map, agent playbook, and UI upgrades
-  - `9f5632a` (2026-12-20) chore(ui): persist window size, add automation hints & dark scrollbars (v0.6.1)
-- **Churn Hotspots:** `pyproject.toml` (22), `README.md` (15), `src/katopsis/ui/server.py` (12), `src/katopsis/ui/static/app.js` (11), `src/katopsis/ui/static/index.html` (11), `docs/USER_GUIDE.md` (10), `src/katopsis/cli.py` (8), `src/katopsis/discovery.py` (7)
+- **Churn Hotspots:** `pyproject.toml` (23), `README.md` (16), `src/katopsis/ui/server.py` (13), `src/katopsis/ui/static/app.js` (12), `src/katopsis/ui/static/index.html` (12), `docs/USER_GUIDE.md` (11), `src/katopsis/cli.py` (9), `src/katopsis/discovery.py` (7)

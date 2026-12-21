@@ -92,6 +92,7 @@ jobs:
     needs: [build-binaries, build-python-dist]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: all-artifacts
@@ -99,10 +100,25 @@ jobs:
       - name: Generate SHA256 checksums
         working-directory: all-artifacts
         run: sha256sum * > SHA256SUMS.txt
+      - name: Extract release notes from CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          python3 -c '
+          import os, pathlib, re
+          tag = os.environ.get("GITHUB_REF_NAME", "").lstrip("v")
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8") if pathlib.Path("CHANGELOG.md").is_file() else ""
+          pattern = re.compile(rf"^## \[{re.escape(tag)}\][^\n]*\n(.*?)(?=^## \[|\Z)", re.MULTILINE | re.DOTALL)
+          match = pattern.search(text)
+          body = match.group(1).strip() + "\n" if match else ""
+          pathlib.Path("release_notes.md").write_text(body, encoding="utf-8")
+          print(f"Extracted {len(body)} bytes for version {tag}")
+          '
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          body_path: release_notes.md
           generate_release_notes: true
           files: all-artifacts/*
 
