@@ -2,8 +2,8 @@
 # Codebase Map: `katopsis`
 
 ## 1. Snapshot & Ground Rules
-- **Git:** branch `main` @ `70d1059` (dirty (3 changes))
-- **Scale:** 80 files, 21,040 LOC | **Detail Tier:** `full` (budget: 10,000 tokens)
+- **Git:** branch `main` @ `8678d3f` (dirty (4 changes))
+- **Scale:** 80 files, 21,057 LOC | **Detail Tier:** `full` (budget: 10,000 tokens)
 - **Agent Usage:** Deterministic map from disk; answer structure, symbol, and dependency questions directly before opening files. Drill down on demand: `katopsis scan . --focus <term> --hops 2 --stdout` | `katopsis diff . --stdout`
 - **Human Instructions (Authoritative — Read First):** `AGENTS.md`, `CONTRIBUTING.md`, `README.md`
 
@@ -92,7 +92,7 @@
 │   ├── test_v050_features.py [test]
 │   ├── test_v060_features.py [test]
 │   ├── test_v070_features.py [test]
-│   └── test_v075_features.py [test]
+│   └── test_v080_features.py [test]
 ├── .gitignore
 ├── .pre-commit-hooks.yaml [config]
 ├── AGENTS.md [docs]
@@ -180,8 +180,9 @@
   - Large/coupled file: `src/katopsis/renderer.py` (558 LOC, 6 in / 4 out)
 
 ## 6. Recent Git Context
-- **Working Tree Changes:** `M  src/katopsis/benchmark/runners.py`, `M  src/katopsis/benchmark/scoring.py`, `M  tests/test_v075_features.py`
+- **Working Tree Changes:** `M  CHANGELOG.md`, `M  README.md`, `M  pyproject.toml`, `R  tests/test_v075_features.py -> tests/test_v080_features.py`
 - **Recent Commits:**
+  - `8678d3f` (2026-12-22) fix(benchmark): normalize Anthropic/Claude cached tokens and preserve cached_defaulted_to_input
   - `70d1059` (2026-12-22) feat: add nested agent rules & Codex 32 KiB check, benchmark metadata/pricing/stale-ref, and large-repo tips
   - `46a5b99` (2026-12-22) docs(readme): tighten benchmark table to eliminate horizontal scrollbar
   - `475fc53` (2026-12-22) docs(readme): prevent awkward wrapping inside benchmark table pills
@@ -189,5 +190,4 @@
   - `631e502` (2026-12-22) docs(readme): label FastAPI local 32K trade-off as MIXED and clarify 1 run/task note
   - `b5fc1ae` (2026-12-22) docs(readme): debloat, add color-coded benchmark badges, and update post-fix 32K local Qwen 3.5 9B results
   - `ee27b0d` (2026-12-22) fix(focus): exclude agent/doc files from tier1 focus seeds and add local Qwen 3.5 9B benchmarks
-  - `0281356` (2026-12-22) release: v0.7.3 - embed resolved binary path in 1-Click Auto-Setup rules
 - **Churn Hotspots:** `pyproject.toml` (25), `README.md` (24), `src/katopsis/ui/static/index.html` (15), `docs/USER_GUIDE.md` (13), `src/katopsis/ui/server.py` (13), `src/katopsis/ui/static/app.js` (13), `src/katopsis/cli.py` (10), `src/katopsis/discovery.py` (9)

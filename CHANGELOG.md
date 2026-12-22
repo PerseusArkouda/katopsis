@@ -2,6 +2,24 @@
 
 All notable changes to Katopsis are documented in this file.
 
+## [0.8.0] - 2026-12-22
+
+### Added
+- **Nested Agent Rules & Codex 32 KiB Chain Warning:** `StackInfo` and Section 1 now index root `AGENTS.override.md`, `.github/copilot-instructions.md`, and nested `AGENTS.md` / `AGENTS.override.md` / `CLAUDE.md` / `GEMINI.md` files (capped at top 8 + `(+M more)`, excluding test/fixture and auxiliary dirs, never reading global user files). Warns strictly on Codex root-to-dir chains exceeding 32,768 bytes, where `AGENTS.override.md` replaces `AGENTS.md` at the same level.
+- **Benchmark Runner Metadata (`resolved_model`, `--effort`, `cli_version`):** API runners capture the resolved response model/version; CLI runners (`agy-cli`, `codex-cli`, `claude-cli`) pass `--effort` only when explicitly specified, probe `<cli> --version` with a 5s timeout fallback, and read strictly `model` and `model_reasoning_effort` from `~/.codex/config.toml` when omitted.
+- **Tokens & Cost per Passed Task:** Reports always include `uncached_tokens_per_passed_task` (with `n/a (0 passed)` guard). Optional `--price-input`, `--price-cached` (defaults to `--price-input` when omitted; explicit `0` supported), and `--price-output` flags compute `cost_usd`, `cost_per_passed_task_usd`, and `cost_per_score_point_usd` without double-charging cached tokens, preserving `cached_defaulted_to_input` on re-aggregation.
+- **Staleness Mode (`--stale-ref <git-ref>`):** Generates Arm B maps from a read-only `git archive` snapshot in a temp directory (never modifying `.git/worktrees`) while running both arms on live `HEAD`. Reports `git diff -M` drift counts (including renames `R*`), affected `expected_files`, dirty tree status, and `git_context_omitted: true` (file paths stripped in `--anonymize` mode).
+- **Large-Repo Tips (CLI & UI):** Prints a calm `Tip:` to `stderr` only for interactive TTY `katopsis scan` runs on `hierarchical` / `>=1,000` file repos without `--focus` (never on hooks, CI, `--stdout`, or `--format json`). Added matching localized hints (`en.json`, `el.json`) in the UI Snapshot and A/B Benchmark setup.
+
+### Fixed
+- **Focus Seed Precision:** Added `.agents`, `.agent`, `.claude`, `.cursor`, and `.codex` to `AUXILIARY_DIRS` and excluded documentation extensions (`DOC_EXTENSIONS`) from `prod_files` in `find_focus_seeds()`, preventing markdown docs from hijacking `tier1` matches over source code (still reachable in `tier4` fallback).
+- **Anthropic & `claude-cli` Cached Token Normalization:** Added `cache_creation_input_tokens` and `cache_read_input_tokens` to `input_tokens` in `AnthropicRunner` and `ClaudeCliRunner`, preventing double-subtraction of cached tokens in `scoring.py` and `cost_usd`.
+- **Packaging Metadata:** Migrated `pyproject.toml` to SPDX `license = "MIT"` with `setuptools>=77.0` and removed the deprecated license classifier.
+- **POSIX Determinism in `stack.py`:** Switched nested rules and Codex chain path helpers to explicit `posixpath.basename` / `posixpath.dirname`.
+
+### Changed
+- **README Benchmark Refresh:** Debloated `README.md`, added compact emoji status indicators with zero horizontal scrolling, documented local `qwen/qwen3.5-9b` (`Q4_K_M`, 32K ctx) results, and labelled the FastAPI local 32K trade-off honestly as `MIXED`.
+
 ## [0.7.3] - 2026-12-22
 
 ### Fixed
