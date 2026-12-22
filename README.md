@@ -24,16 +24,16 @@ Scans Python, TS/JS, PHP, Dart, Go, Rust, Java/Kotlin, C#, C/C++, Ruby, SQL, Gra
 
 Cold scans (cache off), isolated Arm A, and 100% of map prep time and map tokens billed to Arm B across 4 read-only comprehension tasks (onboarding, blast radius, end-to-end trace, symbol localization).
 
-| Repository | Runner & Mode | Uncached | Wall Time | Tools | Score (A→B) | Verdict |
+| Repository | Runner &amp; Mode | Uncached | Wall&nbsp;Time | Tools | Score | Verdict |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **2,418 files / 263K LOC** | `agy-cli` · Focus\* | 🟢 **−82.8%** | 🟢 **−72.1%** | 🟢 **−96.5%** | `0.89→1.00` | 🟢 **NET POSITIVE** |
-| **2,418 files / 263K LOC** | `codex-cli` · Focus\* | 🟡 **−11.6%** | 🟢 **−61.4%** | 🟢 **−100%** | `0.73→0.98` | 🟢 **NET POSITIVE** |
-| **FastAPI (3,055 files)** | `gemini-3.1-flash-lite` · Full | 🟡 **−46.8%** | 🟢 **−51.7%** | 🟢 **−82.1%** | `0.45→0.91` | 🟢 **NET POSITIVE** |
-| **FastAPI (3,055 files)** | `gemini-3.1-flash-lite` · Focus | 🟢 **−62.8%** | 🟢 **−68.9%** | 🟢 **−100%** | `0.45→0.91` | 🟢 **NET POSITIVE** |
-| **FastAPI (3,055 files)** | `qwen3.5-9b` (local) · Focus\* (32K) | 🔴 **+22.6%** | 🔴 **+89.3%** | 🟠 **+2.9%** | `0.25→0.45` | 🟡 **MIXED** |
-| **Katopsis (76 files)** | `codex-cli` · Full | 🟠 **−0.3%** | 🟡 **−45.9%** | 🟢 **−85.7%** | `0.73→0.84` | 🟢 **NET POSITIVE** |
-| **Katopsis (79 files)** | `qwen3.5-9b` (local) · Full (32K) | 🟢 **−59.7%** | 🟠 **−6.2%** | 🟢 **−81.2%** | `0.21→0.83` | 🟢 **NET POSITIVE** |
-| **Katopsis (79 files)** | `qwen3.5-9b` (local) · Focus (32K) | 🟢 **−62.4%** | 🟡 **−12.4%** | 🟢 **−82.5%** | `0.21→0.77` | 🟢 **NET POSITIVE** |
+| **2,418 files / 263K LOC** | `agy-cli`&nbsp;·&nbsp;Focus\* | 🟢&nbsp;**−82.8%** | 🟢&nbsp;**−72.1%** | 🟢&nbsp;**−96.5%** | `0.89→1.00` | 🟢&nbsp;**NET&nbsp;POSITIVE** |
+| **2,418 files / 263K LOC** | `codex-cli`&nbsp;·&nbsp;Focus\* | 🟡&nbsp;**−11.6%** | 🟢&nbsp;**−61.4%** | 🟢&nbsp;**−100%** | `0.73→0.98` | 🟢&nbsp;**NET&nbsp;POSITIVE** |
+| **FastAPI** (3,055) | `gemini-3.1-flash-lite`&nbsp;·&nbsp;Full | 🟡&nbsp;**−46.8%** | 🟢&nbsp;**−51.7%** | 🟢&nbsp;**−82.1%** | `0.45→0.91` | 🟢&nbsp;**NET&nbsp;POSITIVE** |
+| **FastAPI** (3,055) | `gemini-3.1-flash-lite`&nbsp;·&nbsp;Focus | 🟢&nbsp;**−62.8%** | 🟢&nbsp;**−68.9%** | 🟢&nbsp;**−100%** | `0.45→0.91` | 🟢&nbsp;**NET&nbsp;POSITIVE** |
+| **FastAPI** (3,055) | `qwen3.5-9b`&nbsp;·&nbsp;Focus\*&nbsp;(32K) | 🔴&nbsp;**+22.6%** | 🔴&nbsp;**+89.3%** | 🟠&nbsp;**+2.9%** | `0.25→0.45` | 🟡&nbsp;**MIXED** |
+| **Katopsis** (76) | `codex-cli`&nbsp;·&nbsp;Full | 🟠&nbsp;**−0.3%** | 🟡&nbsp;**−45.9%** | 🟢&nbsp;**−85.7%** | `0.73→0.84` | 🟢&nbsp;**NET&nbsp;POSITIVE** |
+| **Katopsis** (79) | `qwen3.5-9b`&nbsp;·&nbsp;Full&nbsp;(32K) | 🟢&nbsp;**−59.7%** | 🟠&nbsp;**−6.2%** | 🟢&nbsp;**−81.2%** | `0.21→0.83` | 🟢&nbsp;**NET&nbsp;POSITIVE** |
+| **Katopsis** (79) | `qwen3.5-9b`&nbsp;·&nbsp;Focus&nbsp;(32K) | 🟢&nbsp;**−62.4%** | 🟡&nbsp;**−12.4%** | 🟢&nbsp;**−82.5%** | `0.21→0.77` | 🟢&nbsp;**NET&nbsp;POSITIVE** |
 
 <sub>**Color scale:** 🟢 ≤−50% strong gain · 🟡 −10% to −49% solid/modest gain · 🟠 −9% to +9% flat · 🔴 ≥+10% regression</sub>  
 <sub>**Verdicts:** 🟢 **NET POSITIVE** gain/parity with lower cost · 🟡 **MIXED** trade-off / quality rescue · 🔴 **NET NEGATIVE** worse</sub>  
