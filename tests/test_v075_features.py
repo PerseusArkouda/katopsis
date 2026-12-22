@@ -401,3 +401,106 @@ def test_pricing_cached_default_vs_explicit_zero() -> None:
     }
     # (60k * 2 + 40k * 0 + 10k * 4) / 1M = 0.16
     assert r_zero["overall"]["katopsis"]["cost_usd"]["total"] == pytest.approx(0.16)
+
+    # Re-aggregating an existing pricing dict preserves cached_defaulted_to_input=True
+    r_reagg = aggregate_report(
+        repo_name="r",
+        root_path="/r",
+        commit_sha="abc",
+        total_files=1,
+        total_loc=10,
+        runner="openai",
+        model="m",
+        katopsis_version="0.7.3",
+        budget_tokens=10_000,
+        use_cache=False,
+        use_focus=False,
+        runs=1,
+        tasks=[task],
+        trials=trials,
+        pricing=r_default["metadata"]["pricing"],
+    )
+    assert r_reagg["metadata"]["pricing"]["cached_defaulted_to_input"] is True
+
+
+def test_anthropic_and_claude_cli_usage_normalization(tmp_path: Path) -> None:
+    import json
+
+    from katopsis.benchmark.runners import AnthropicRunner, ClaudeCliRunner
+    from katopsis.benchmark.scoring import _trial_cost_usd
+    from katopsis.benchmark.tools import RepoToolkit
+
+    tk = RepoToolkit(tmp_path)
+    # Anthropic API: 100 uncached + 50 cache_creation + 200 cache_read -> total input=350, cached=200
+    fake_api_resp = (
+        {
+            "model": "claude-test",
+            "usage": {
+                "input_tokens": 100,
+                "cache_creation_input_tokens": 50,
+                "cache_read_input_tokens": 200,
+                "output_tokens": 40,
+            },
+            "content": [{"type": "text", "text": "done"}],
+        },
+        0.0,
+    )
+    with patch("katopsis.benchmark.runners._http_post_json", return_value=fake_api_resp):
+        res_api = AnthropicRunner(model="claude-alias", api_key="k").run_task("q", tk)
+    assert res_api.input_tokens == 350
+    assert res_api.cached_tokens == 200
+    assert res_api.output_tokens == 40
+    assert res_api.total_tokens == 390
+    assert res_api.resolved_model == "claude-test"
+
+    # Claude CLI: same usage semantics
+    cli_stdout = json.dumps(
+        {
+            "model": "claude-cli-test",
+            "result": "done",
+            "num_turns": 2,
+            "usage": {
+                "input_tokens": 100,
+                "cache_creation_input_tokens": 50,
+                "cache_read_input_tokens": 200,
+                "output_tokens": 40,
+            },
+        }
+    )
+    with (
+        patch("katopsis.benchmark.runners._run_cli_command", return_value=(cli_stdout, "", 0, 10.0)),
+        patch("katopsis.benchmark.runners._probe_cli_version", return_value="1.0.0"),
+    ):
+        res_cli = ClaudeCliRunner(model="claude-alias").run_task("q", tk)
+    assert res_cli.input_tokens == 350
+    assert res_cli.cached_tokens == 200
+    assert res_cli.output_tokens == 40
+    assert res_cli.total_tokens == 390
+
+    # _trial_cost_usd must bill (150 uncached * 2 + 200 cached * 0.2 + 40 out * 10) / 1M
+    trial = TrialResult(
+        task_id="t",
+        category="c",
+        arm="katopsis",
+        run_index=1,
+        answer="done",
+        score=1.0,
+        passed=True,
+        matched=[],
+        total_expected=0,
+        missing=[],
+        input_tokens=res_api.input_tokens,
+        output_tokens=res_api.output_tokens,
+        cached_tokens=res_api.cached_tokens,
+        total_tokens=res_api.total_tokens,
+        tool_calls=0,
+        turns=1,
+        prep_time_ms=0.0,
+        llm_wall_ms=10.0,
+        total_wall_ms=10.0,
+    )
+    cost = _trial_cost_usd(
+        trial,
+        {"input_per_1m": 2.0, "cached_per_1m": 0.2, "output_per_1m": 10.0},
+    )
+    assert cost == pytest.approx((150 * 2.0 + 200 * 0.2 + 40 * 10.0) / 1_000_000.0)

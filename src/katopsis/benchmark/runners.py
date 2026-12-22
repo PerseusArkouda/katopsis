@@ -343,9 +343,15 @@ class AnthropicRunner(BaseRunner):
                 if not resolved_model and isinstance(resp.get("model"), str) and resp["model"].strip():
                     resolved_model = resp["model"].strip()
                 usage = resp.get("usage") or {}
-                input_tokens += int(usage.get("input_tokens", 0))
+                # Anthropic input_tokens excludes cache_read_input_tokens and cache_creation_input_tokens.
+                # Fold cache_creation_input_tokens into uncached input (exact 1.25x billing deferred).
+                uncached_in = int(usage.get("input_tokens", 0)) + int(
+                    usage.get("cache_creation_input_tokens", 0)
+                )
+                cached_in = int(usage.get("cache_read_input_tokens", 0))
+                input_tokens += uncached_in + cached_in
                 output_tokens += int(usage.get("output_tokens", 0))
-                cached_tokens += int(usage.get("cache_read_input_tokens", 0))
+                cached_tokens += cached_in
 
                 content = resp.get("content") or []
                 tool_uses = [block for block in content if block.get("type") == "tool_use"]
@@ -582,9 +588,14 @@ class ClaudeCliRunner(BaseRunner):
             return RunnerResult(answer_raw, in_tok, out_tok, 0, in_tok + out_tok, 0, 1, elapsed_ms, resolved_model=self.model)
 
         usage = data.get("usage") or {}
-        in_tok = int(usage.get("input_tokens", 0))
-        out_tok = int(usage.get("output_tokens", 0))
+        # Claude Code JSON input_tokens excludes cache_read_input_tokens and cache_creation_input_tokens.
+        # Fold cache_creation_input_tokens into uncached input (exact 1.25x billing deferred).
+        uncached_in = int(usage.get("input_tokens", 0)) + int(
+            usage.get("cache_creation_input_tokens", 0)
+        )
         cached = int(usage.get("cache_read_input_tokens", 0))
+        in_tok = uncached_in + cached
+        out_tok = int(usage.get("output_tokens", 0))
         raw_model = data.get("model")
         resolved_model = raw_model.strip() if isinstance(raw_model, str) and raw_model.strip() else self.model
         answer = str(data.get("result") or data.get("text") or "")

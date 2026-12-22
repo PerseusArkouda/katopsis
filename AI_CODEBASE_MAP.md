@@ -2,13 +2,13 @@
 # Codebase Map: `katopsis`
 
 ## 1. Snapshot & Ground Rules
-- **Git:** branch `main` @ `46a5b99` (dirty (13 changes))
-- **Scale:** 80 files, 20,927 LOC | **Detail Tier:** `full` (budget: 10,000 tokens)
+- **Git:** branch `main` @ `70d1059` (dirty (3 changes))
+- **Scale:** 80 files, 21,040 LOC | **Detail Tier:** `full` (budget: 10,000 tokens)
 - **Agent Usage:** Deterministic map from disk; answer structure, symbol, and dependency questions directly before opening files. Drill down on demand: `katopsis scan . --focus <term> --hops 2 --stdout` | `katopsis diff . --stdout`
 - **Human Instructions (Authoritative — Read First):** `AGENTS.md`, `CONTRIBUTING.md`, `README.md`
 
 ## 2. Tech Stack, Workspaces & Commands
-- **Languages:** Python (81.6%), JavaScript (10.4%), CSS (5.3%), HTML (2.7%)
+- **Languages:** Python (81.7%), JavaScript (10.3%), CSS (5.3%), HTML (2.7%)
 - **Frameworks & Tools:** pytest
 - **Manifests:** `pyproject.toml`
 - **Verified Commands:**
@@ -180,8 +180,9 @@
   - Large/coupled file: `src/katopsis/renderer.py` (558 LOC, 6 in / 4 out)
 
 ## 6. Recent Git Context
-- **Working Tree Changes:** `A  tests/test_v075_features.py`, `M  benchmarks/run_ab.py`, `M  src/katopsis/benchmark/harness.py`, `M  src/katopsis/benchmark/runners.py`, `M  src/katopsis/benchmark/scoring.py`, `M  src/katopsis/cli.py`, `M  src/katopsis/models.py`, `M  src/katopsis/renderer.py`, `M  src/katopsis/stack.py`, `M  src/katopsis/ui/static/app.js`, `M  src/katopsis/ui/static/index.html`, `M  src/katopsis/ui/static/locales/el.json`, `M  src/katopsis/ui/static/locales/en.json`
+- **Working Tree Changes:** `M  src/katopsis/benchmark/runners.py`, `M  src/katopsis/benchmark/scoring.py`, `M  tests/test_v075_features.py`
 - **Recent Commits:**
+  - `70d1059` (2026-12-22) feat: add nested agent rules & Codex 32 KiB check, benchmark metadata/pricing/stale-ref, and large-repo tips
   - `46a5b99` (2026-12-22) docs(readme): tighten benchmark table to eliminate horizontal scrollbar
   - `475fc53` (2026-12-22) docs(readme): prevent awkward wrapping inside benchmark table pills
   - `445ca7c` (2026-12-22) docs(readme): replace clickable badge images in benchmark table with emoji pills
@@ -189,5 +190,4 @@
   - `b5fc1ae` (2026-12-22) docs(readme): debloat, add color-coded benchmark badges, and update post-fix 32K local Qwen 3.5 9B results
   - `ee27b0d` (2026-12-22) fix(focus): exclude agent/doc files from tier1 focus seeds and add local Qwen 3.5 9B benchmarks
   - `0281356` (2026-12-22) release: v0.7.3 - embed resolved binary path in 1-Click Auto-Setup rules
-  - `bad433b` (2026-12-21) release: v0.7.2 - faster cold scans and PyPI badge refresh
-- **Churn Hotspots:** `pyproject.toml` (25), `README.md` (24), `src/katopsis/ui/static/index.html` (14), `docs/USER_GUIDE.md` (13), `src/katopsis/ui/server.py` (13), `src/katopsis/ui/static/app.js` (12), `src/katopsis/cli.py` (9), `src/katopsis/discovery.py` (9)
+- **Churn Hotspots:** `pyproject.toml` (25), `README.md` (24), `src/katopsis/ui/static/index.html` (15), `docs/USER_GUIDE.md` (13), `src/katopsis/ui/server.py` (13), `src/katopsis/ui/static/app.js` (13), `src/katopsis/cli.py` (10), `src/katopsis/discovery.py` (9)

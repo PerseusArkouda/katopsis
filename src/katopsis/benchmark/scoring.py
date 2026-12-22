@@ -169,18 +169,17 @@ def _stats(values: list[float]) -> dict[str, float]:
     }
 
 
-def _normalize_pricing(pricing: dict[str, float | None] | None) -> dict[str, Any] | None:
+def _normalize_pricing(pricing: dict[str, Any] | None) -> dict[str, Any] | None:
     if not pricing:
         return None
     input_rate = max(0.0, float(pricing.get("input_per_1m") or 0.0))
     output_rate = max(0.0, float(pricing.get("output_per_1m") or 0.0))
     raw_cached = pricing.get("cached_per_1m")
-    if raw_cached is None:
-        cached_rate = input_rate
-        cached_defaulted_to_input = True
+    if "cached_defaulted_to_input" in pricing:
+        cached_defaulted_to_input = bool(pricing["cached_defaulted_to_input"])
     else:
-        cached_rate = max(0.0, float(raw_cached))
-        cached_defaulted_to_input = False
+        cached_defaulted_to_input = raw_cached is None
+    cached_rate = input_rate if raw_cached is None else max(0.0, float(raw_cached))
     if any(v > 0.0 for v in (input_rate, cached_rate, output_rate)):
         return {
             "input_per_1m": input_rate,
