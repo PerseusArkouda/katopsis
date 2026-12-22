@@ -266,8 +266,8 @@ def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
             f"({len(cmap.focus_matched)} matched seed files + neighborhood -> {cmap.total_files} files)"
         )
     snap_lines.append(
-        "- **Agent Usage:** Deterministic map from disk; answer structure, symbol, and dependency questions directly "
-        "before opening files. Drill down on demand: `katopsis scan . --focus <term> --hops 2 --stdout` | `katopsis diff . --stdout`"
+        "- **Agent Usage:** Optional deterministic routing index from disk; read once when orienting on structure or "
+        "dependencies, and skip for known-file edits. Slice on demand: `katopsis scan . --focus <term> --hops 2 --stdout` | `katopsis diff . --stdout`"
     )
     if cmap.stack.instruction_files:
         inst = ", ".join(f"`{p}`" for p in cmap.stack.instruction_files)

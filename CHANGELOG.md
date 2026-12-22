@@ -2,6 +2,16 @@
 
 All notable changes to Katopsis are documented in this file.
 
+## [0.8.1] - 2026-12-22
+
+### Changed
+- **Routing-Hint Playbook:** Reworded `format_agent_rules()`, `AGENT_RULE_LINE`, the `Agent Usage:` header in `renderer.py`, UI hints/locales (`en.json`, `el.json`), `README.md`, `docs/USER_GUIDE.md`, and `AGENTS.md` so `AI_CODEBASE_MAP.md` acts as an optional deterministic routing index read once for broad orientation, skipped for known-file edits, and not reloaded on every turn or in subagents.
+- **Clearer CLI Hints:** Separated `--workspaces` (`katopsis scan . --workspaces`) from `--focus` / `--stdout` and clarified `Refresh before committing (if no git hook)` to avoid duplicate scans.
+- **Release & CI Resilience:** Added `fail-fast: false` to the `ci.yml` matrix and decoupled the macOS binary build (`build-macos-binary`, `continue-on-error: true`) from the GitHub Release `publish` job so hosted macOS runner capacity cancellations cannot block releases or PyPI publishing.
+
+### Fixed
+- **Portable `katopsis` in Committed Project Rules:** `init_project()` (`1-Click Auto-Setup` / `katopsis init`) now always writes portable `katopsis` into `AGENTS.md` / `CLAUDE.md` while keeping explicit/local binary paths strictly in `.git/hooks/pre-commit`. Added an optional hidden-by-default UI toggle in `Copy Agent Rules` (`agent_rules_snippet_local`) for standalone/off-`PATH` binaries when writing personal global rules.
+
 ## [0.8.0] - 2026-12-22
 
 ### Added

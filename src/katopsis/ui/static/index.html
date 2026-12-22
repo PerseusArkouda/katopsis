@@ -142,15 +142,19 @@
             <span id="hook-badge" class="hook-badge inactive">Git Hook: Off</span>
             <button id="hook-toggle-btn" type="button" class="btn secondary compact" data-i18n="btn_hook_install">Enable Hook</button>
           </div>
-          <p class="hint automation-hint" data-i18n="hook_hint">Auto-updates AI_CODEBASE_MAP.md before every Git commit (keeps existing hooks intact and respects .gitignore).</p>
-          <button id="init-btn" type="button" class="btn primary full compact" style="margin-top:8px;" data-i18n="btn_auto_setup" data-i18n-title="btn_auto_setup_title" title="Save AI_CODEBASE_MAP.md, enable the pre-commit hook, and add the Katopsis playbook to AGENTS.md / CLAUDE.md">
+          <p class="hint automation-hint" data-i18n="hook_hint">Updates AI_CODEBASE_MAP.md on commit only (preserves existing hooks and respects .gitignore). Avoid prompt/subagent hooks that reload the map every turn.</p>
+          <button id="init-btn" type="button" class="btn primary full compact" style="margin-top:8px;" data-i18n="btn_auto_setup" data-i18n-title="btn_auto_setup_title" title="Save AI_CODEBASE_MAP.md, enable the pre-commit hook, and add the Katopsis routing hint to AGENTS.md / CLAUDE.md">
             1-Click Auto-Setup
           </button>
-          <p class="hint automation-hint" data-i18n="auto_setup_hint">Saves AI_CODEBASE_MAP.md, enables the Git hook, and adds the Katopsis playbook (--focus, diff, scan) to AGENTS.md / CLAUDE.md.</p>
+          <p class="hint automation-hint" data-i18n="auto_setup_hint">Saves AI_CODEBASE_MAP.md, enables the on-commit Git hook, and adds a portable Katopsis routing hint (--focus, diff, scan) to AGENTS.md / CLAUDE.md.</p>
           <button id="copy-agent-rules-btn" type="button" class="btn secondary full compact" style="margin-top:8px;" data-i18n="btn_copy_agent_rules">
             Copy Agent Rules
           </button>
-          <p class="hint automation-hint" data-i18n="agent_rules_hint">Copies ready-to-paste agent instructions with your local Katopsis CLI path (including --focus and diff) for global or project agent rules.</p>
+          <label id="copy-local-cli-wrap" class="checkbox-row" style="margin-top:6px;font-size:11.5px;color:var(--muted);" hidden>
+            <input id="copy-local-cli-checkbox" type="checkbox" />
+            <span data-i18n="copy_local_cli_label" data-i18n-title="copy_local_cli_title" title="Embed your local Katopsis binary path (only for personal global rules, not committed project files)">Use local CLI path (global rules)</span>
+          </label>
+          <p class="hint automation-hint" data-i18n="agent_rules_hint">Copies a compact portable routing hint (using katopsis) for project or global agent rules.</p>
         </div>
       </section>
     </aside>
@@ -508,7 +512,7 @@ katopsis update                  # Opt-in check for newer releases</pre>
               <li data-i18n="guide_auto_li3"></li>
             </ul>
             <pre class="mini-code"># AGENTS.md / CLAUDE.md / .cursorrules
-Read AI_CODEBASE_MAP.md before exploring the repo. After structural changes (or before committing), run `katopsis scan .` to keep it up to date.
+`AI_CODEBASE_MAP.md` is an optional deterministic routing index. Read it once for broad architecture, entry-point, route, or dependency orientation before wide searches; skip it when target files are known or for small edits, and do not reload it each turn or in subagents.
 
 # Built-in Git pre-commit hook (safe with .gitignore &amp; existing hooks)
 katopsis hook install .
@@ -516,7 +520,7 @@ katopsis hook install .
 # Or via the pre-commit framework (.pre-commit-config.yaml)
 repos:
   - repo: https://github.com/PerseusArkouda/katopsis
-    rev: v0.7.3
+    rev: v0.8.1
     hooks:
       - id: katopsis-scan</pre>
           </article>

@@ -5,9 +5,12 @@
 - UI (`src/katopsis/ui/`) consumes the core engine API; never duplicate extraction logic in UI code.
 - Run `pytest` and `ruff check .` before committing.
 
-## Codebase Map
+## Codebase Map (Katopsis)
 
-- Read `AI_CODEBASE_MAP.md` before exploring the repository to understand architecture, entry points, routes, and verified commands. After structural changes (or before committing), run `katopsis scan .` to keep it up to date.
+- `AI_CODEBASE_MAP.md` is an optional deterministic routing index. Read it once for broad architecture, entry-point, route, or dependency orientation before wide searches; skip it when target files are known or for small edits, and do not reload it each turn or in subagents.
+- Targeted module slice (large repos): `katopsis scan . --focus <term> --hops 2 --stdout` (or `katopsis scan . --workspaces` for monorepos).
+- Changes / drift: `katopsis diff . --stdout` | `katopsis check .`.
+- Refresh after structural changes or before committing (if no git hook): `katopsis scan .`.
 
 ## Communication & Terminal Preferences
 

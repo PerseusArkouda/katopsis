@@ -124,10 +124,20 @@ def test_onboarding_init_and_idempotency(tmp_path: Path, monkeypatch) -> None:
     assert (tmp_path / "AI_CODEBASE_MAP.md").is_file()
     assert (tmp_path / "AGENTS.md").is_file()
     agents_text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert "Read `AI_CODEBASE_MAP.md` first." not in agents_text
+    assert "once" in agents_text.lower()
+    assert "skip" in agents_text.lower()
+    assert "subagents" in agents_text.lower()
     assert "--focus <term> --hops 2 --stdout" in agents_text
+    assert "`katopsis scan . --workspaces`" in agents_text
+    assert "if no git hook" in agents_text.lower()
     assert "diff . --stdout" in agents_text
+    assert "check ." in agents_text
     map_text = (tmp_path / "AI_CODEBASE_MAP.md").read_text(encoding="utf-8")
     assert "**Agent Usage:**" in map_text
+    assert "optional" in map_text.split("**Agent Usage:**", 1)[1].splitlines()[0].lower()
+    assert "once" in map_text.split("**Agent Usage:**", 1)[1].splitlines()[0].lower()
+    assert "skip" in map_text.split("**Agent Usage:**", 1)[1].splitlines()[0].lower()
     assert "katopsis scan . --focus <term> --hops 2 --stdout" in map_text
     quoted_rules = format_agent_rules(r"C:\My Tools\katopsis.exe")
     assert '"C:\\My Tools\\katopsis.exe" scan .' in quoted_rules
@@ -164,21 +174,26 @@ def test_onboarding_init_and_idempotency(tmp_path: Path, monkeypatch) -> None:
     assert (non_git / "AI_CODEBASE_MAP.md").is_file()
     assert (non_git / "AGENTS.md").is_file()
 
-    # 5. Explicit/portable binary path is embedded in AGENTS.md rules
+    # 5. Explicit/local binary path goes into the Git hook only, never committed AGENTS.md
     portable = tmp_path / "portable"
     portable.mkdir()
+    _init_temp_repo(portable)
     (portable / "main.py").write_text("x = 1\n", encoding="utf-8")
     exe_path = "C:/Users/Demo/Desktop/katopsis.exe"
     init_project(
         portable,
         executable=exe_path,
         include_git=False,
-        install_hook=False,
+        install_hook=True,
         use_cache=False,
     )
     portable_agents = (portable / "AGENTS.md").read_text(encoding="utf-8")
-    assert f"`{exe_path} scan .`" in portable_agents
-    assert f"`{exe_path} scan . --focus <term> --hops 2 --stdout`" in portable_agents
+    assert exe_path not in portable_agents
+    assert "C:/Users/" not in portable_agents
+    assert "`katopsis scan .`" in portable_agents
+    assert "`katopsis scan . --focus <term> --hops 2 --stdout`" in portable_agents
+    hook_text = (portable / ".git" / "hooks" / "pre-commit").read_text(encoding="utf-8")
+    assert exe_path in hook_text
 
 
 def test_ui_hook_and_init_endpoints_security_and_flow(tmp_path: Path) -> None:
@@ -206,12 +221,21 @@ def test_ui_hook_and_init_endpoints_security_and_flow(tmp_path: Path) -> None:
         token = _extract_token(conn.getresponse().read().decode("utf-8"))
         headers = {"X-Katopsis-Token": token, "Content-Type": "application/json"}
 
-        # /api/info exposes cli_command and agent_rules_snippet
+        # /api/info exposes cli_command, portable agent_rules_snippet, and local snippet
         conn.request("GET", "/api/info", headers=headers)
         info_data = json.loads(conn.getresponse().read().decode("utf-8"))
         assert info_data["cli_command"]
-        assert "AI_CODEBASE_MAP.md" in info_data["agent_rules_snippet"]
-        assert "--focus" in info_data["agent_rules_snippet"]
+        snippet = info_data["agent_rules_snippet"]
+        assert "AI_CODEBASE_MAP.md" in snippet
+        assert "once" in snippet.lower()
+        assert "skip" in snippet.lower()
+        assert "subagents" in snippet.lower()
+        assert "--focus" in snippet
+        assert "`katopsis scan .`" in snippet
+        if info_data["cli_command"] != "katopsis":
+            assert info_data["cli_command"] not in snippet
+        assert "agent_rules_snippet_local" in info_data
+        assert info_data["cli_command"] in info_data["agent_rules_snippet_local"]
 
         # Unscanned directory rejected for hook-status, hook-toggle, and init-project
         for ep in ("/api/hook-status", "/api/hook-toggle", "/api/init-project"):

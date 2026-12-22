@@ -27,7 +27,9 @@ const state = {
   userLocalesDir: "",
   appWindow: false,
   hook: { is_git_repo: false, installed: false, hook_path: "" },
+  cliCommand: "katopsis",
   agentRulesSnippet: "",
+  agentRulesSnippetLocal: "",
   selectedNode: "",
   bench: {
     status: "idle",
@@ -79,6 +81,7 @@ function applyTranslations() {
   });
 
   renderRecentPaths();
+  renderCopyLocalCliOption();
   if (state.data) {
     renderChips(
       "lang-list",
@@ -658,6 +661,22 @@ function renderDependencyGraph(data) {
   renderBlastBox(data);
 }
 
+function renderCopyLocalCliOption() {
+  const wrap = $("copy-local-cli-wrap");
+  if (!wrap) return;
+  const hasLocalPath = Boolean(
+    state.cliCommand &&
+    state.cliCommand !== "katopsis" &&
+    state.agentRulesSnippetLocal &&
+    state.agentRulesSnippetLocal !== state.agentRulesSnippet
+  );
+  wrap.hidden = !hasLocalPath;
+  const label = wrap.querySelector("span");
+  if (label && hasLocalPath) {
+    label.setAttribute("title", `${t("copy_local_cli_title")}\n${state.cliCommand}`);
+  }
+}
+
 function renderHookStatus() {
   const badge = $("hook-badge");
   const btn = $("hook-toggle-btn");
@@ -990,7 +1009,9 @@ async function init() {
   state.projectPrefs = (info.project_prefs && typeof info.project_prefs === "object") ? info.project_prefs : {};
   state.bench.savedPrefs = (info.bench_prefs && typeof info.bench_prefs === "object") ? info.bench_prefs : {};
   state.bench.savedKeys = (info.saved_keys && typeof info.saved_keys === "object") ? info.saved_keys : {};
+  state.cliCommand = info.cli_command || "katopsis";
   state.agentRulesSnippet = info.agent_rules_snippet || "";
+  state.agentRulesSnippetLocal = info.agent_rules_snippet_local || state.agentRulesSnippet;
 
   await migrateLegacyLocalStorage();
 
@@ -1314,9 +1335,16 @@ async function init() {
 
   if ($("copy-agent-rules-btn")) {
     $("copy-agent-rules-btn").addEventListener("click", async () => {
-      if (!state.agentRulesSnippet) return;
+      const useLocal = Boolean(
+        $("copy-local-cli-wrap") &&
+        !$("copy-local-cli-wrap").hidden &&
+        $("copy-local-cli-checkbox") &&
+        $("copy-local-cli-checkbox").checked
+      );
+      const snippet = useLocal ? state.agentRulesSnippetLocal : state.agentRulesSnippet;
+      if (!snippet) return;
       try {
-        await navigator.clipboard.writeText(state.agentRulesSnippet);
+        await navigator.clipboard.writeText(snippet);
         setStatus(t("status_copied_agent_rules"), "ok");
       } catch (err) {
         setStatus(err.message || "Clipboard write failed", "err");

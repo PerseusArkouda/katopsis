@@ -127,13 +127,13 @@ See the **[User Guide](docs/USER_GUIDE.md)** for a full walkthrough, or run `kat
 
 ### Keep It Fresh Automatically
 
-- **Agent Playbook** (`katopsis init .` or UI **Copy Agent Rules**): instructs agents to read `AI_CODEBASE_MAP.md` first and use `--focus`, `diff`, `check`, and `scan` on demand.
-- **Git Hook:** `katopsis hook install .` (supports `--binary`, `--lang`, `--budget`, `--ignore`, LF line endings, preserves existing hooks).
+- **Agent Routing Hint** (`katopsis init .` or UI **Copy Agent Rules**): adds a compact, portable (`katopsis`) routing hint telling agents to read `AI_CODEBASE_MAP.md` once when orienting, skip it for known-file edits (and not reload it per turn or in subagents), use `katopsis scan . --focus <term> --hops 2 --stdout` (or `katopsis scan . --workspaces` for monorepos), `diff`, `check`, and `scan` (if no git hook).
+- **Git Hook:** `katopsis hook install .` (supports `--binary`, `--lang`, `--budget`, `--ignore`, LF line endings, preserves existing hooks). It refreshes the map only *on commit*; avoid adding prompt or subagent hooks that reload the map on every turn.
 - **`pre-commit` framework:**
   ```yaml
   repos:
     - repo: https://github.com/PerseusArkouda/katopsis
-      rev: v0.8.0
+      rev: v0.8.1
       hooks:
         - id: katopsis-scan   # or katopsis-check
   ```

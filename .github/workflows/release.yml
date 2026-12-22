@@ -31,10 +31,6 @@ jobs:
             artifact: katopsis-windows-x64
             ext: .exe
             archive: zip
-          - os: macos-latest
-            artifact: katopsis-macos-arm64
-            ext: ""
-            archive: tar.gz
           - os: ubuntu-22.04
             artifact: katopsis-linux-x64
             ext: ""
@@ -73,6 +69,36 @@ jobs:
           name: ${{ matrix.artifact }}
           path: release/*
 
+  build-macos-binary:
+    needs: verify
+    continue-on-error: true
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package and build dependencies
+        run: pip install -e ".[build]"
+      - name: Build standalone executable
+        run: python scripts/build_binary.py
+      - name: Smoke test binary
+        shell: bash
+        run: |
+          ./dist/katopsis --version
+          ./dist/katopsis scan . --no-git --stdout > smoke.md
+          head -n 10 smoke.md
+          rm -f smoke.md
+      - name: Package archive (Unix)
+        shell: bash
+        run: |
+          mkdir -p release
+          tar -C dist -czf "release/katopsis-macos-arm64.tar.gz" "katopsis"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: katopsis-macos-arm64
+          path: release/*
+
   build-python-dist:
     needs: verify
     runs-on: ubuntu-latest
@@ -89,7 +115,8 @@ jobs:
           path: dist/*
 
   publish:
-    needs: [build-binaries, build-python-dist]
+    needs: [build-binaries, build-macos-binary, build-python-dist]
+    if: always() && needs.build-binaries.result == 'success' && needs.build-python-dist.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

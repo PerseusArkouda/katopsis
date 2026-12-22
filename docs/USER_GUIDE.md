@@ -47,13 +47,13 @@ You have three quick actions in the top-right bar:
 
 - **Using an AI coding editor (Cursor, Antigravity, Windsurf, Claude Code, Copilot):**
   Click **Save AI_CODEBASE_MAP.md**. This saves the map directly inside your project folder. Start your AI session by saying:
-  > *"Read `AI_CODEBASE_MAP.md` first to understand the project structure."*
+  > *"If you need broad architecture or dependency orientation, read `AI_CODEBASE_MAP.md` once first."*
 
 - **Using a web AI chat (ChatGPT, Claude, Gemini):**
   Click **Copy AI Prompt**. Paste it directly into a new chat, then type your question or task underneath.
 
 - **Want agents to know how to use Katopsis automatically?**
-  In the **Automation & Setup** section of the sidebar, click **1-Click Auto-Setup** to save the map, enable the Git hook, and add the Katopsis playbook to `AGENTS.md` / `CLAUDE.md`, or click **Copy Agent Rules** to copy the playbook pre-filled with your local Katopsis CLI path (handy for global agent rules or portable `.exe` installs).
+  In the **Automation & Setup** section of the sidebar, click **1-Click Auto-Setup** to save the map, enable the Git hook, and add a portable (`katopsis`) routing hint to `AGENTS.md` / `CLAUDE.md`, or click **Copy Agent Rules** to copy it (when running a standalone binary off `PATH`, an optional toggle lets you embed the local CLI path for personal global rules only).
 
 - **Need just the raw map?** Click **Copy Markdown**.
 
@@ -112,25 +112,25 @@ katopsis update                # Opt-in check for newer releases on GitHub
 
 You never have to remember to open the UI or re-scan manually. Because scans are fast and deterministic, keeping the map permanently fresh takes one line with zero background daemon or MCP server:
 
-- **AI Agent Playbook** (added by **1-Click Auto-Setup**, `katopsis init .`, or **Copy Agent Rules** in the UI to `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`):
+- **AI Agent Routing Hint** (added by **1-Click Auto-Setup**, `katopsis init .`, or **Copy Agent Rules** in the UI to `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`; always uses portable `katopsis` in project files):
   ```markdown
   ## Codebase Map (Katopsis)
 
-  - Read `AI_CODEBASE_MAP.md` first. It is deterministically generated from disk: answer architecture, entry-point, route, symbol, and dependency questions directly from it, and open source files only when line-level implementation details are needed.
-  - For deep work on a specific feature, symbol, or module (especially on large repos), fetch an on-demand focused slice instead of scanning dozens of files: `katopsis scan . --focus <term> --hops 2 --stdout`.
-  - For recent changes or PR reviews, run `katopsis diff . --stdout` (and `katopsis check .` to verify map freshness).
-  - After structural changes or before committing, refresh the map with `katopsis scan .`.
+  - `AI_CODEBASE_MAP.md` is an optional deterministic routing index. Read it once for broad architecture, entry-point, route, or dependency orientation before wide searches; skip it when target files are known or for small edits, and do not reload it each turn or in subagents.
+  - Targeted module slice (large repos): `katopsis scan . --focus <term> --hops 2 --stdout` (or `katopsis scan . --workspaces` for monorepos).
+  - Changes / drift: `katopsis diff . --stdout` | `katopsis check .`.
+  - Refresh before committing (if no git hook): `katopsis scan .`.
   ```
 - **Built-in Git `pre-commit` hook (1 command):**
   ```bash
   katopsis hook install .
   ```
-  Works with both `pip install` and standalone `katopsis.exe` (use `--binary /path/to/katopsis.exe` to pin a specific binary path). It keeps existing hooks intact, uses LF line endings, only stages `AI_CODEBASE_MAP.md` when not in `.gitignore`, and can be removed anytime with `katopsis hook uninstall .`.
+  Works with both `pip install` and standalone `katopsis.exe` (use `--binary /path/to/katopsis.exe` to pin a specific binary path). It updates the map only *on commit*, keeps existing hooks intact, uses LF line endings, only stages `AI_CODEBASE_MAP.md` when not in `.gitignore`, and can be removed anytime with `katopsis hook uninstall .`. Avoid adding prompt or subagent hooks that reload `AI_CODEBASE_MAP.md` on every turn.
 - **`pre-commit` framework** (`.pre-commit-config.yaml`):
   ```yaml
   repos:
     - repo: https://github.com/PerseusArkouda/katopsis
-      rev: v0.7.3
+      rev: v0.8.1
       hooks:
         - id: katopsis-scan   # or katopsis-check
   ```

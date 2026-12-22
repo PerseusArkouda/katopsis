@@ -502,7 +502,8 @@ def _make_handler(
                         "bench_prefs": persisted.get("bench_prefs", {}),
                         "saved_keys": list_saved_providers(),
                         "cli_command": cli_cmd,
-                        "agent_rules_snippet": format_agent_rules(cli_cmd),
+                        "agent_rules_snippet": format_agent_rules("katopsis"),
+                        "agent_rules_snippet_local": format_agent_rules(cli_cmd),
                     }
                 )
                 return

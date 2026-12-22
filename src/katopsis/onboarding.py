@@ -5,7 +5,7 @@ from typing import Any
 
 from katopsis.budget import estimate_tokens
 from katopsis.engine import ScanConfig, scan_codebase
-from katopsis.hooks import install_pre_commit_hook, resolve_katopsis_executable
+from katopsis.hooks import install_pre_commit_hook
 from katopsis.renderer import render_markdown
 
 AGENT_INSTRUCTION_CANDIDATES: tuple[str, ...] = (
@@ -18,9 +18,10 @@ AGENT_INSTRUCTION_CANDIDATES: tuple[str, ...] = (
 )
 
 AGENT_RULE_LINE = (
-    "Read `AI_CODEBASE_MAP.md` before exploring the repository to understand architecture, "
-    "entry points, routes, and verified commands. After structural changes (or before committing), "
-    "run `katopsis scan .` to keep it up to date."
+    "`AI_CODEBASE_MAP.md` is an optional deterministic routing index. Read it once when orienting on "
+    "architecture, entry points, routes, or dependencies; skip it for known-file edits, and do not "
+    "reload it on every turn or in subagents. Refresh after structural changes or before committing "
+    "(if no git hook) with `katopsis scan .`."
 )
 
 
@@ -35,19 +36,18 @@ def find_agent_instruction_file(root: Path) -> Path:
 
 
 def format_agent_rules(command: str = "katopsis") -> str:
-    """Return a concise, ready-to-paste Katopsis agent playbook."""
+    """Return a concise, ready-to-paste Katopsis routing playbook."""
     cmd = command.strip() or "katopsis"
     if " " in cmd and not (cmd.startswith('"') and cmd.endswith('"')):
         cmd = f'"{cmd}"'
     return (
         "## Codebase Map (Katopsis)\n\n"
-        "- Read `AI_CODEBASE_MAP.md` first. It is deterministically generated from disk: "
-        "answer architecture, entry-point, route, symbol, and dependency questions directly from it, "
-        "and open source files only when line-level implementation details are needed.\n"
-        "- For deep work on a specific feature, symbol, or module (especially on large repos), "
-        f"fetch an on-demand focused slice instead of scanning dozens of files: `{cmd} scan . --focus <term> --hops 2 --stdout`.\n"
-        f"- For recent changes or PR reviews, run `{cmd} diff . --stdout` (and `{cmd} check .` to verify map freshness).\n"
-        f"- After structural changes or before committing, refresh the map with `{cmd} scan .`.\n"
+        "- `AI_CODEBASE_MAP.md` is an optional deterministic routing index. Read it once for broad "
+        "architecture, entry-point, route, or dependency orientation before wide searches; skip it "
+        "when target files are known or for small edits, and do not reload it each turn or in subagents.\n"
+        f"- Targeted module slice (large repos): `{cmd} scan . --focus <term> --hops 2 --stdout` (or `{cmd} scan . --workspaces` for monorepos).\n"
+        f"- Changes / drift: `{cmd} diff . --stdout` | `{cmd} check .`.\n"
+        f"- Refresh before committing (if no git hook): `{cmd} scan .`.\n"
     )
 
 
@@ -132,8 +132,8 @@ def init_project(
     rule_status = "skipped"
     rule_file = ""
     if add_agent_rule:
-        resolved_cmd = executable or resolve_katopsis_executable()
-        rp, rs = ensure_agent_instruction(resolved, command=resolved_cmd)
+        # Always write portable `katopsis` into project instruction files that may be committed.
+        rp, rs = ensure_agent_instruction(resolved, command="katopsis")
         rule_status = rs
         try:
             rule_file = rp.relative_to(resolved).as_posix()
