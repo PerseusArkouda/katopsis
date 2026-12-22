@@ -104,6 +104,16 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         f"Generated {out_path} "
         f"({cmap.total_files} files, {cmap.total_loc:,} LOC, tier={cmap.detail_tier}, ~{tokens:,} tokens)"
     )
+    if (
+        not args.focus
+        and (cmap.detail_tier == "hierarchical" or cmap.total_files >= 1000)
+        and sys.stderr.isatty()
+    ):
+        print(
+            "Tip: Large repo detected; for targeted agent tasks prefer "
+            "'katopsis scan . --focus <term> --stdout' (or '--workspaces' for monorepos).",
+            file=sys.stderr,
+        )
     return 0
 
 

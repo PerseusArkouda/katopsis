@@ -49,7 +49,35 @@ def build_parser() -> argparse.ArgumentParser:
         help="Agent runner backend (default: mock)",
     )
     parser.add_argument("--model", default="", help="Model name override for the runner")
+    parser.add_argument(
+        "--effort",
+        default="",
+        help="Optional reasoning effort passed explicitly to CLI runners (e.g. low, medium, high)",
+    )
     parser.add_argument("--base-url", default="", help="OpenAI-compatible base URL override")
+    parser.add_argument(
+        "--stale-ref",
+        default="",
+        help="Git ref (e.g. HEAD~20) used via read-only git archive to feed a stale map to Arm B",
+    )
+    parser.add_argument(
+        "--price-input",
+        type=float,
+        default=0.0,
+        help="Optional uncached input price in USD per 1M tokens",
+    )
+    parser.add_argument(
+        "--price-cached",
+        type=float,
+        default=None,
+        help="Optional cached input price in USD per 1M tokens (defaults to --price-input when omitted)",
+    )
+    parser.add_argument(
+        "--price-output",
+        type=float,
+        default=0.0,
+        help="Optional output price in USD per 1M tokens",
+    )
     parser.add_argument("--runs", type=int, default=1, help="Number of paired runs per task (default: 1)")
     parser.add_argument("--budget", type=int, default=10_000, help="Katopsis token budget (default: 10000)")
     parser.add_argument("--max-turns", type=int, default=15, help="Max LLM tool turns per task (default: 15)")
@@ -155,7 +183,14 @@ def main(argv: list[str] | None = None) -> int:
         if not tasks:
             raise SystemExit(f"Could not generate any benchmark tasks for {repo}")
 
-    runner = build_runner(args.runner, model=args.model, base_url=args.base_url)
+    runner = build_runner(args.runner, model=args.model, base_url=args.base_url, effort=args.effort)
+    pricing: dict[str, float | None] | None = None
+    if args.price_input > 0 or (args.price_cached is not None and args.price_cached > 0) or args.price_output > 0:
+        pricing = {
+            "input_per_1m": args.price_input,
+            "cached_per_1m": args.price_cached,
+            "output_per_1m": args.price_output,
+        }
     out_dir = Path(args.out_dir)
     try:
         report = run_benchmark(
@@ -171,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
             out_dir=out_dir,
             progress_callback=None if args.quiet else _cli_progress,
             isolate_cli_map=args.isolate_map,
+            pricing=pricing,
+            stale_ref=args.stale_ref,
         )
     except RuntimeError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

@@ -272,6 +272,23 @@ def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
     if cmap.stack.instruction_files:
         inst = ", ".join(f"`{p}`" for p in cmap.stack.instruction_files)
         snap_lines.append(f"- **Human Instructions (Authoritative — Read First):** {inst}")
+    if cmap.stack.nested_instruction_files:
+        shown_nested = cmap.stack.nested_instruction_files[:8]
+        nested_str = ", ".join(f"`{p}`" for p in shown_nested)
+        extra_nested = (
+            f" *(+{len(cmap.stack.nested_instruction_files) - len(shown_nested)} more)*"
+            if len(cmap.stack.nested_instruction_files) > len(shown_nested)
+            else ""
+        )
+        snap_lines.append(f"- **Nested Agent Rules:** {nested_str}{extra_nested}")
+    if cmap.stack.codex_doc_chain_warnings:
+        warn_parts = [
+            f"`{p}` ({b / 1024:.1f} KiB)"
+            for p, b in cmap.stack.codex_doc_chain_warnings[:3]
+        ]
+        snap_lines.append(
+            f"- **Codex Rules Size Warning (>32 KiB):** {', '.join(warn_parts)} exceeds Codex default 32 KiB chain limit"
+        )
     if cmap.ai_language:
         m_lang = re.match(r'^(.+?)\s*\(([^)]+)\)$', cmap.ai_language)
         if m_lang:

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import json
+import subprocess
+import tarfile
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -88,6 +92,139 @@ def _emit(callback: ProgressCallback | None, event: dict[str, Any]) -> None:
         callback(event)
 
 
+def _extract_stale_snapshot(repo: Path, stale_ref: str, dest: Path) -> str:
+    """Extract a read-only git archive snapshot of stale_ref into dest; return short SHA."""
+    rev = subprocess.run(
+        ["git", "rev-parse", "--verify", "--short", stale_ref],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=15,
+        check=False,
+    )
+    if rev.returncode != 0 or not rev.stdout.strip():
+        detail = (rev.stderr or rev.stdout or "").strip() or f"invalid ref '{stale_ref}'"
+        raise RuntimeError(f"Could not resolve --stale-ref '{stale_ref}': {detail}")
+    resolved_sha = rev.stdout.strip()
+
+    arch = subprocess.run(
+        ["git", "archive", "--format=tar", resolved_sha],
+        cwd=str(repo),
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    if arch.returncode != 0:
+        detail = arch.stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"git archive failed for '{stale_ref}': {detail}")
+
+    dest_resolved = dest.resolve()
+    with tarfile.open(fileobj=io.BytesIO(arch.stdout), mode="r:") as tf:
+        for member in tf.getmembers():
+            if not (member.isreg() or member.isdir()):
+                continue
+            member_name = member.name.replace("\\", "/")
+            if not member_name or member_name.startswith("/") or ".." in Path(member_name).parts:
+                continue
+            target = (dest_resolved / member_name).resolve()
+            try:
+                target.relative_to(dest_resolved)
+            except ValueError:
+                continue
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                extracted = tf.extractfile(member)
+                if extracted is not None:
+                    with extracted:
+                        target.write_bytes(extracted.read())
+    return resolved_sha
+
+
+def _compute_stale_drift(
+    repo: Path,
+    stale_ref: str,
+    resolved_sha: str,
+    tasks: list[TaskSpec],
+) -> dict[str, Any]:
+    """Summarize git diff -M drift (including renames) between stale_ref and HEAD."""
+    diff_proc = subprocess.run(
+        ["git", "diff", "-M", "--name-status", stale_ref, "HEAD"],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+        check=False,
+    )
+    status_proc = subprocess.run(
+        ["git", "status", "--short", "--untracked-files=normal"],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=15,
+        check=False,
+    )
+    added = modified = deleted = renamed = 0
+    affected_paths: set[str] = set()
+    renamed_files: list[str] = []
+    if diff_proc.returncode == 0:
+        for raw_line in (diff_proc.stdout or "").splitlines():
+            parts = raw_line.split("\t")
+            if len(parts) < 2:
+                continue
+            code = parts[0].strip()
+            if code.startswith("R") and len(parts) >= 3:
+                renamed += 1
+                old_p = parts[1].replace("\\", "/").strip()
+                new_p = parts[2].replace("\\", "/").strip()
+                affected_paths.add(old_p)
+                affected_paths.add(new_p)
+                renamed_files.append(f"{old_p} -> {new_p}")
+            elif code.startswith("A"):
+                added += 1
+                affected_paths.add(parts[1].replace("\\", "/").strip())
+            elif code.startswith("D"):
+                deleted += 1
+                affected_paths.add(parts[1].replace("\\", "/").strip())
+            elif code.startswith(("M", "T", "C")):
+                modified += 1
+                for p in parts[1:]:
+                    affected_paths.add(p.replace("\\", "/").strip())
+
+    dirty = bool(
+        status_proc.returncode == 0
+        and any(
+            line.strip() and MAP_FILENAME not in line
+            for line in (status_proc.stdout or "").splitlines()
+        )
+    )
+    expected_set = sorted(
+        {f.replace("\\", "/").strip() for task in tasks for f in task.expected_files if f.strip()}
+    )
+    affected_expected = sorted(p for p in expected_set if p in affected_paths)
+    return {
+        "ref": stale_ref,
+        "resolved_sha": resolved_sha,
+        "added": added,
+        "modified": modified,
+        "deleted": deleted,
+        "renamed": renamed,
+        "expected_files_affected": len(affected_expected),
+        "expected_files_total": len(expected_set),
+        "affected_expected_files": affected_expected,
+        "renamed_files": sorted(renamed_files)[:50],
+        "working_tree_dirty": dirty,
+        "git_context_omitted": True,
+    }
+
+
 def run_benchmark(
     *,
     repo: Path,
@@ -105,6 +242,8 @@ def run_benchmark(
     return_bundle: bool = False,
     fail_fast: bool = True,
     isolate_cli_map: bool = False,
+    pricing: dict[str, float | None] | None = None,
+    stale_ref: str = "",
 ) -> dict[str, Any]:
     """Execute paired A/B trials comparing Naked Agent (Arm A) vs Katopsis Agent (Arm B)."""
     repo = repo.resolve()
@@ -164,241 +303,275 @@ def run_benchmark(
     naked_toolkit = RepoToolkit(repo, hide_map=True)
     katopsis_toolkit = RepoToolkit(repo, hide_map=False)
 
-    full_map_md, full_prep_ms, full_map_tokens, repo_meta = _generate_map(
-        repo,
-        budget_tokens=budget_tokens,
-        use_cache=use_cache,
-    )
-
-    trials: list[TrialResult] = []
-    cancelled = False
-
-    def _run_loop() -> None:
-        nonlocal step, cancelled, wrote_temp_map
-        for run_index in range(1, runs + 1):
-            for task in tasks:
-                if cancel_event is not None and cancel_event.is_set():
-                    cancelled = True
-                    return
-
-                # Arm A: Naked agent (no map; remove Katopsis map on disk temporarily if isolating CLI)
-                if can_isolate and map_path.exists() and not map_path.is_symlink():
-                    map_path.unlink(missing_ok=True)
-                step += 1
-                pct = round(((step - 1) / total_steps) * 100)
-                _emit(
-                    progress_callback,
-                    {
-                        "event": "step_start",
-                        "step": step,
-                        "total_steps": total_steps,
-                        "percent": pct,
-                        "run_index": run_index,
-                        "runs": runs,
-                        "task_id": task.id,
-                        "category": task.category,
-                        "arm": "naked",
-                    },
-                )
-                n_res = runner.run_task(
-                    task.prompt,
-                    naked_toolkit,
-                    max_turns=max_turns,
-                    task=task,
-                    has_map=False,
-                    cancel_event=cancel_event,
-                )
-                if (cancel_event is not None and cancel_event.is_set()) or n_res.error == "Cancelled":
-                    cancelled = True
-                    return
-                if fail_fast and n_res.error and not n_res.answer.strip() and n_res.total_tokens == 0:
-                    _emit(
-                        progress_callback,
-                        {
-                            "event": "error",
-                            "step": step,
-                            "total_steps": total_steps,
-                            "task_id": task.id,
-                            "arm": "naked",
-                            "error": n_res.error,
-                        },
-                    )
-                    raise RuntimeError(
-                        f"Benchmark aborted at step {step}/{total_steps} ({task.id} / naked): {n_res.error}"
-                    )
-
-                n_score = score_answer(n_res.answer, task)
-                n_trial = TrialResult(
-                    task_id=task.id,
-                    category=task.category,
-                    arm="naked",
-                    run_index=run_index,
-                    answer=n_res.answer,
-                    score=n_score["score"],
-                    passed=n_score["passed"],
-                    matched=n_score["matched"],
-                    total_expected=n_score["total"],
-                    missing=n_score["missing"],
-                    input_tokens=n_res.input_tokens,
-                    output_tokens=n_res.output_tokens,
-                    cached_tokens=n_res.cached_tokens,
-                    total_tokens=n_res.total_tokens,
-                    tool_calls=n_res.tool_calls,
-                    turns=n_res.turns,
-                    prep_time_ms=0.0,
-                    llm_wall_ms=n_res.llm_wall_ms,
-                    total_wall_ms=n_res.llm_wall_ms,
-                    map_tokens=0,
-                    error=n_res.error,
-                )
-                trials.append(n_trial)
-                _emit(
-                    progress_callback,
-                    {
-                        "event": "step_done",
-                        "step": step,
-                        "total_steps": total_steps,
-                        "percent": round((step / total_steps) * 100),
-                        "run_index": run_index,
-                        "runs": runs,
-                        "task_id": task.id,
-                        "category": task.category,
-                        "arm": "naked",
-                        "wall_ms": n_trial.total_wall_ms,
-                        "prep_time_ms": 0.0,
-                        "total_tokens": n_trial.total_tokens,
-                        "uncached_tokens": max(0, n_trial.input_tokens - n_trial.cached_tokens) + n_trial.output_tokens,
-                        "tool_calls": n_trial.tool_calls,
-                        "score": n_trial.score,
-                        "error": n_trial.error,
-                    },
-                )
-
-                if cancel_event is not None and cancel_event.is_set():
-                    cancelled = True
-                    return
-
-                # Arm B: Katopsis agent (prep time and 100% of map tokens billed to Arm B)
-                step += 1
-                pct = round(((step - 1) / total_steps) * 100)
-                _emit(
-                    progress_callback,
-                    {
-                        "event": "step_start",
-                        "step": step,
-                        "total_steps": total_steps,
-                        "percent": pct,
-                        "run_index": run_index,
-                        "runs": runs,
-                        "task_id": task.id,
-                        "category": task.category,
-                        "arm": "katopsis",
-                    },
-                )
-                if use_focus and task.focus:
-                    map_md, prep_ms, map_tokens, _ = _generate_map(
-                        repo,
-                        budget_tokens=budget_tokens,
-                        use_cache=use_cache,
-                        focus=task.focus,
-                        hops=task.hops,
-                    )
-                elif run_index == 1 and task is tasks[0]:
-                    map_md, prep_ms, map_tokens = full_map_md, full_prep_ms, full_map_tokens
-                else:
-                    map_md, prep_ms, map_tokens, _ = _generate_map(
-                        repo,
-                        budget_tokens=budget_tokens,
-                        use_cache=use_cache,
-                    )
-
-                if can_isolate:
-                    map_path.write_text(map_md, encoding="utf-8")
-                    wrote_temp_map = True
-
-                k_prompt = _build_katopsis_prompt(task.prompt, map_md)
-                k_res = runner.run_task(
-                    k_prompt,
-                    katopsis_toolkit,
-                    max_turns=max_turns,
-                    task=task,
-                    has_map=True,
-                    cancel_event=cancel_event,
-                )
-                if (cancel_event is not None and cancel_event.is_set()) or k_res.error == "Cancelled":
-                    cancelled = True
-                    return
-                if fail_fast and k_res.error and not k_res.answer.strip() and k_res.total_tokens == 0:
-                    _emit(
-                        progress_callback,
-                        {
-                            "event": "error",
-                            "step": step,
-                            "total_steps": total_steps,
-                            "task_id": task.id,
-                            "arm": "katopsis",
-                            "error": k_res.error,
-                        },
-                    )
-                    raise RuntimeError(
-                        f"Benchmark aborted at step {step}/{total_steps} ({task.id} / katopsis): {k_res.error}"
-                    )
-
-                k_score = score_answer(k_res.answer, task)
-                total_wall_ms = round(prep_ms + k_res.llm_wall_ms, 2)
-                k_trial = TrialResult(
-                    task_id=task.id,
-                    category=task.category,
-                    arm="katopsis",
-                    run_index=run_index,
-                    answer=k_res.answer,
-                    score=k_score["score"],
-                    passed=k_score["passed"],
-                    matched=k_score["matched"],
-                    total_expected=k_score["total"],
-                    missing=k_score["missing"],
-                    input_tokens=k_res.input_tokens,
-                    output_tokens=k_res.output_tokens,
-                    cached_tokens=k_res.cached_tokens,
-                    total_tokens=k_res.total_tokens,
-                    tool_calls=k_res.tool_calls,
-                    turns=k_res.turns,
-                    prep_time_ms=prep_ms,
-                    llm_wall_ms=k_res.llm_wall_ms,
-                    total_wall_ms=total_wall_ms,
-                    map_tokens=map_tokens,
-                    error=k_res.error,
-                )
-                trials.append(k_trial)
-                _emit(
-                    progress_callback,
-                    {
-                        "event": "step_done",
-                        "step": step,
-                        "total_steps": total_steps,
-                        "percent": round((step / total_steps) * 100),
-                        "run_index": run_index,
-                        "runs": runs,
-                        "task_id": task.id,
-                        "category": task.category,
-                        "arm": "katopsis",
-                        "wall_ms": k_trial.total_wall_ms,
-                        "prep_time_ms": prep_ms,
-                        "total_tokens": k_trial.total_tokens,
-                        "uncached_tokens": max(0, k_trial.input_tokens - k_trial.cached_tokens) + k_trial.output_tokens,
-                        "tool_calls": k_trial.tool_calls,
-                        "score": k_trial.score,
-                        "error": k_trial.error,
-                    },
-                )
+    stale_ref_clean = stale_ref.strip()
+    stale_tmpdir: tempfile.TemporaryDirectory[str] | None = None
+    stale_info: dict[str, Any] | None = None
+    map_source_repo = repo
+    effective_use_cache = use_cache
+    resolved_models: list[str] = []
 
     try:
+        if stale_ref_clean:
+            stale_tmpdir = tempfile.TemporaryDirectory(prefix="katopsis_stale_")
+            stale_root = Path(stale_tmpdir.name)
+            resolved_sha = _extract_stale_snapshot(repo, stale_ref_clean, stale_root)
+            stale_info = _compute_stale_drift(repo, stale_ref_clean, resolved_sha, tasks)
+            map_source_repo = stale_root
+            effective_use_cache = False
+            warnings.append(
+                f"Stale map mode active: Arm B maps were generated from git ref '{stale_ref_clean}' "
+                f"({resolved_sha}) via read-only git archive (drift: +{stale_info['added']} "
+                f"~{stale_info['modified']} -{stale_info['deleted']} R{stale_info['renamed']}; "
+                f"expected files affected: {stale_info['expected_files_affected']}/{stale_info['expected_files_total']})."
+            )
+            if stale_info["working_tree_dirty"]:
+                warnings.append(
+                    "Live working tree has uncommitted changes; stale drift counts compare against HEAD."
+                )
+
+        full_map_md, full_prep_ms, full_map_tokens, repo_meta = _generate_map(
+            map_source_repo,
+            budget_tokens=budget_tokens,
+            use_cache=effective_use_cache,
+        )
+        if stale_ref_clean:
+            repo_meta["repo_name"] = repo.name
+            repo_meta["root_path"] = str(repo)
+
+        trials: list[TrialResult] = []
+        cancelled = False
+
+        def _run_loop() -> None:
+            nonlocal step, cancelled, wrote_temp_map
+            for run_index in range(1, runs + 1):
+                for task in tasks:
+                    if cancel_event is not None and cancel_event.is_set():
+                        cancelled = True
+                        return
+
+                    # Arm A: Naked agent (no map; remove Katopsis map on disk temporarily if isolating CLI)
+                    if can_isolate and map_path.exists() and not map_path.is_symlink():
+                        map_path.unlink(missing_ok=True)
+                    step += 1
+                    pct = round(((step - 1) / total_steps) * 100)
+                    _emit(
+                        progress_callback,
+                        {
+                            "event": "step_start",
+                            "step": step,
+                            "total_steps": total_steps,
+                            "percent": pct,
+                            "run_index": run_index,
+                            "runs": runs,
+                            "task_id": task.id,
+                            "category": task.category,
+                            "arm": "naked",
+                        },
+                    )
+                    n_res = runner.run_task(
+                        task.prompt,
+                        naked_toolkit,
+                        max_turns=max_turns,
+                        task=task,
+                        has_map=False,
+                        cancel_event=cancel_event,
+                    )
+                    if n_res.resolved_model:
+                        resolved_models.append(n_res.resolved_model)
+                    if (cancel_event is not None and cancel_event.is_set()) or n_res.error == "Cancelled":
+                        cancelled = True
+                        return
+                    if fail_fast and n_res.error and not n_res.answer.strip() and n_res.total_tokens == 0:
+                        _emit(
+                            progress_callback,
+                            {
+                                "event": "error",
+                                "step": step,
+                                "total_steps": total_steps,
+                                "task_id": task.id,
+                                "arm": "naked",
+                                "error": n_res.error,
+                            },
+                        )
+                        raise RuntimeError(
+                            f"Benchmark aborted at step {step}/{total_steps} ({task.id} / naked): {n_res.error}"
+                        )
+
+                    n_score = score_answer(n_res.answer, task)
+                    n_trial = TrialResult(
+                        task_id=task.id,
+                        category=task.category,
+                        arm="naked",
+                        run_index=run_index,
+                        answer=n_res.answer,
+                        score=n_score["score"],
+                        passed=n_score["passed"],
+                        matched=n_score["matched"],
+                        total_expected=n_score["total"],
+                        missing=n_score["missing"],
+                        input_tokens=n_res.input_tokens,
+                        output_tokens=n_res.output_tokens,
+                        cached_tokens=n_res.cached_tokens,
+                        total_tokens=n_res.total_tokens,
+                        tool_calls=n_res.tool_calls,
+                        turns=n_res.turns,
+                        prep_time_ms=0.0,
+                        llm_wall_ms=n_res.llm_wall_ms,
+                        total_wall_ms=n_res.llm_wall_ms,
+                        map_tokens=0,
+                        error=n_res.error,
+                    )
+                    trials.append(n_trial)
+                    _emit(
+                        progress_callback,
+                        {
+                            "event": "step_done",
+                            "step": step,
+                            "total_steps": total_steps,
+                            "percent": round((step / total_steps) * 100),
+                            "run_index": run_index,
+                            "runs": runs,
+                            "task_id": task.id,
+                            "category": task.category,
+                            "arm": "naked",
+                            "wall_ms": n_trial.total_wall_ms,
+                            "prep_time_ms": 0.0,
+                            "total_tokens": n_trial.total_tokens,
+                            "uncached_tokens": max(0, n_trial.input_tokens - n_trial.cached_tokens) + n_trial.output_tokens,
+                            "tool_calls": n_trial.tool_calls,
+                            "score": n_trial.score,
+                            "error": n_trial.error,
+                        },
+                    )
+
+                    if cancel_event is not None and cancel_event.is_set():
+                        cancelled = True
+                        return
+
+                    # Arm B: Katopsis agent (prep time and 100% of map tokens billed to Arm B)
+                    step += 1
+                    pct = round(((step - 1) / total_steps) * 100)
+                    _emit(
+                        progress_callback,
+                        {
+                            "event": "step_start",
+                            "step": step,
+                            "total_steps": total_steps,
+                            "percent": pct,
+                            "run_index": run_index,
+                            "runs": runs,
+                            "task_id": task.id,
+                            "category": task.category,
+                            "arm": "katopsis",
+                        },
+                    )
+                    if use_focus and task.focus:
+                        map_md, prep_ms, map_tokens, _ = _generate_map(
+                            map_source_repo,
+                            budget_tokens=budget_tokens,
+                            use_cache=effective_use_cache,
+                            focus=task.focus,
+                            hops=task.hops,
+                        )
+                    elif run_index == 1 and task is tasks[0]:
+                        map_md, prep_ms, map_tokens = full_map_md, full_prep_ms, full_map_tokens
+                    else:
+                        map_md, prep_ms, map_tokens, _ = _generate_map(
+                            map_source_repo,
+                            budget_tokens=budget_tokens,
+                            use_cache=effective_use_cache,
+                        )
+
+                    if can_isolate:
+                        map_path.write_text(map_md, encoding="utf-8")
+                        wrote_temp_map = True
+
+                    k_prompt = _build_katopsis_prompt(task.prompt, map_md)
+                    k_res = runner.run_task(
+                        k_prompt,
+                        katopsis_toolkit,
+                        max_turns=max_turns,
+                        task=task,
+                        has_map=True,
+                        cancel_event=cancel_event,
+                    )
+                    if k_res.resolved_model:
+                        resolved_models.append(k_res.resolved_model)
+                    if (cancel_event is not None and cancel_event.is_set()) or k_res.error == "Cancelled":
+                        cancelled = True
+                        return
+                    if fail_fast and k_res.error and not k_res.answer.strip() and k_res.total_tokens == 0:
+                        _emit(
+                            progress_callback,
+                            {
+                                "event": "error",
+                                "step": step,
+                                "total_steps": total_steps,
+                                "task_id": task.id,
+                                "arm": "katopsis",
+                                "error": k_res.error,
+                            },
+                        )
+                        raise RuntimeError(
+                            f"Benchmark aborted at step {step}/{total_steps} ({task.id} / katopsis): {k_res.error}"
+                        )
+
+                    k_score = score_answer(k_res.answer, task)
+                    total_wall_ms = round(prep_ms + k_res.llm_wall_ms, 2)
+                    k_trial = TrialResult(
+                        task_id=task.id,
+                        category=task.category,
+                        arm="katopsis",
+                        run_index=run_index,
+                        answer=k_res.answer,
+                        score=k_score["score"],
+                        passed=k_score["passed"],
+                        matched=k_score["matched"],
+                        total_expected=k_score["total"],
+                        missing=k_score["missing"],
+                        input_tokens=k_res.input_tokens,
+                        output_tokens=k_res.output_tokens,
+                        cached_tokens=k_res.cached_tokens,
+                        total_tokens=k_res.total_tokens,
+                        tool_calls=k_res.tool_calls,
+                        turns=k_res.turns,
+                        prep_time_ms=prep_ms,
+                        llm_wall_ms=k_res.llm_wall_ms,
+                        total_wall_ms=total_wall_ms,
+                        map_tokens=map_tokens,
+                        error=k_res.error,
+                    )
+                    trials.append(k_trial)
+                    _emit(
+                        progress_callback,
+                        {
+                            "event": "step_done",
+                            "step": step,
+                            "total_steps": total_steps,
+                            "percent": round((step / total_steps) * 100),
+                            "run_index": run_index,
+                            "runs": runs,
+                            "task_id": task.id,
+                            "category": task.category,
+                            "arm": "katopsis",
+                            "wall_ms": k_trial.total_wall_ms,
+                            "prep_time_ms": prep_ms,
+                            "total_tokens": k_trial.total_tokens,
+                            "uncached_tokens": max(0, k_trial.input_tokens - k_trial.cached_tokens) + k_trial.output_tokens,
+                            "tool_calls": k_trial.tool_calls,
+                            "score": k_trial.score,
+                            "error": k_trial.error,
+                        },
+                    )
+
         _run_loop()
     finally:
         if saved_map_bytes is not None:
             map_path.write_bytes(saved_map_bytes)
         elif wrote_temp_map:
             map_path.unlink(missing_ok=True)
+        if stale_tmpdir is not None:
+            stale_tmpdir.cleanup()
 
     if cancelled:
         _emit(
@@ -420,6 +593,10 @@ def run_benchmark(
             }
         return {"cancelled": True, "completed_trials": len(trials)}
 
+    runner_meta = runner.get_runner_metadata()
+    effective_resolved_model = (
+        resolved_models[0] if resolved_models else runner_meta.get("resolved_model", "")
+    )
     common_kwargs: dict[str, Any] = {
         "repo_name": repo_meta["repo_name"],
         "root_path": repo_meta["root_path"],
@@ -437,6 +614,11 @@ def run_benchmark(
         "trials": trials,
         "warnings": warnings,
         "isolate_cli_map": isolate_cli_map,
+        "resolved_model": effective_resolved_model,
+        "effort": runner_meta.get("effort", ""),
+        "cli_version": runner_meta.get("cli_version", ""),
+        "pricing": pricing,
+        "stale_info": stale_info,
     }
 
     full_report = aggregate_report(**common_kwargs, anonymize=False)

@@ -886,6 +886,17 @@ async function runScan() {
     fill.style.width = `${pct}%`;
     fill.classList.toggle("warn", pct >= 90);
 
+    const isLargeRepo =
+      state.data.detail_tier === "hierarchical" || state.data.total_files >= 1000;
+    const hasFocus = Boolean(($("focus-input") && $("focus-input").value.trim()) || state.data.focus_query);
+    if ($("large-repo-tip")) {
+      $("large-repo-tip").hidden = !(isLargeRepo && !hasFocus);
+    }
+    if ($("bench-large-repo-tip")) {
+      const benchFocusOn = Boolean($("bench-focus") && $("bench-focus").checked);
+      $("bench-large-repo-tip").hidden = !(isLargeRepo && !benchFocusOn);
+    }
+
     renderChips(
       "lang-list",
       (state.data.stack.languages || []).slice(0, 6).map(([l, , p]) => `${l} ${p}%`)

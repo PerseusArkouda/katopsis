@@ -218,5 +218,7 @@
   "bench_status_copied_anon": "Anonymized report copied! Paste it into GitHub Discussions to help improve Katopsis.",
   "bench_status_select_folder": "Select a project folder in the sidebar first.",
   "bench_status_started": "Benchmark started...",
-  "bench_status_cancelling": "Cancelling benchmark after current call..."
+  "bench_status_cancelling": "Cancelling benchmark after current call...",
+  "large_repo_tip": "Large repo detected: prefer Focus Slice (--focus) for targeted agent tasks or --workspaces for monorepos.",
+  "bench_large_repo_tip": "Large repo detected: enable Focus Mode above for targeted benchmark tasks."
 }

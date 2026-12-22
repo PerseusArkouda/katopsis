@@ -169,9 +169,46 @@ def _stats(values: list[float]) -> dict[str, float]:
     }
 
 
-def _aggregate_arm(trials: list[TrialResult]) -> dict[str, Any]:
-    if not trials:
+def _normalize_pricing(pricing: dict[str, float | None] | None) -> dict[str, Any] | None:
+    if not pricing:
+        return None
+    input_rate = max(0.0, float(pricing.get("input_per_1m") or 0.0))
+    output_rate = max(0.0, float(pricing.get("output_per_1m") or 0.0))
+    raw_cached = pricing.get("cached_per_1m")
+    if raw_cached is None:
+        cached_rate = input_rate
+        cached_defaulted_to_input = True
+    else:
+        cached_rate = max(0.0, float(raw_cached))
+        cached_defaulted_to_input = False
+    if any(v > 0.0 for v in (input_rate, cached_rate, output_rate)):
         return {
+            "input_per_1m": input_rate,
+            "cached_per_1m": cached_rate,
+            "output_per_1m": output_rate,
+            "cached_defaulted_to_input": cached_defaulted_to_input,
+        }
+    return None
+
+
+def _trial_cost_usd(trial: TrialResult, pricing: dict[str, Any]) -> float:
+    uncached_in = max(0, trial.input_tokens - trial.cached_tokens)
+    cached_in = max(0, trial.cached_tokens)
+    out_tok = max(0, trial.output_tokens)
+    return (
+        uncached_in * float(pricing["input_per_1m"])
+        + cached_in * float(pricing["cached_per_1m"])
+        + out_tok * float(pricing["output_per_1m"])
+    ) / 1_000_000.0
+
+
+def _aggregate_arm(
+    trials: list[TrialResult],
+    pricing: dict[str, float | None] | None = None,
+) -> dict[str, Any]:
+    norm_pricing = _normalize_pricing(pricing)
+    if not trials:
+        base: dict[str, Any] = {
             "count": 0,
             "total_tokens": {"mean": 0.0, "median": 0.0},
             "input_tokens": {"mean": 0.0, "median": 0.0},
@@ -187,18 +224,29 @@ def _aggregate_arm(trials: list[TrialResult]) -> dict[str, Any]:
             "score": {"mean": 0.0, "median": 0.0},
             "efficiency_per_1k_uncached": 0.0,
             "pass_rate": 0.0,
+            "passed_count": 0,
+            "uncached_tokens_per_passed_task": None,
             "error_count": 0,
         }
-    eff_stats = _stats(
-        [float(max(0, t.input_tokens - t.cached_tokens) + t.output_tokens) for t in trials]
-    )
+        if norm_pricing is not None:
+            base["cost_usd"] = {"mean": 0.0, "median": 0.0, "total": 0.0}
+            base["cost_per_passed_task_usd"] = None
+            base["cost_per_score_point_usd"] = None
+        return base
+
+    effective_list = [float(max(0, t.input_tokens - t.cached_tokens) + t.output_tokens) for t in trials]
+    eff_stats = _stats(effective_list)
     score_stats = _stats([float(t.score) for t in trials])
     eff_per_1k = (
         round(score_stats["mean"] / (eff_stats["mean"] / 1000.0), 4)
         if eff_stats["mean"] > 0
         else 0.0
     )
-    return {
+    passed_count = sum(1 for t in trials if t.passed)
+    uncached_per_passed: float | None = (
+        round(sum(effective_list) / passed_count, 1) if passed_count > 0 else None
+    )
+    result: dict[str, Any] = {
         "count": len(trials),
         "total_tokens": _stats([float(t.total_tokens) for t in trials]),
         "input_tokens": _stats([float(t.input_tokens) for t in trials]),
@@ -213,9 +261,27 @@ def _aggregate_arm(trials: list[TrialResult]) -> dict[str, Any]:
         "map_tokens": _stats([float(t.map_tokens) for t in trials]),
         "score": score_stats,
         "efficiency_per_1k_uncached": eff_per_1k,
-        "pass_rate": round(sum(1 for t in trials if t.passed) / len(trials), 4),
+        "pass_rate": round(passed_count / len(trials), 4),
+        "passed_count": passed_count,
+        "uncached_tokens_per_passed_task": uncached_per_passed,
         "error_count": sum(1 for t in trials if t.error),
     }
+    if norm_pricing is not None:
+        costs = [_trial_cost_usd(t, norm_pricing) for t in trials]
+        total_cost = sum(costs)
+        sum_scores = sum(float(t.score) for t in trials)
+        result["cost_usd"] = {
+            "mean": round(float(statistics.fmean(costs)), 6),
+            "median": round(float(statistics.median(costs)), 6),
+            "total": round(total_cost, 6),
+        }
+        result["cost_per_passed_task_usd"] = (
+            round(total_cost / passed_count, 6) if passed_count > 0 else None
+        )
+        result["cost_per_score_point_usd"] = (
+            round(total_cost / sum_scores, 6) if sum_scores > 0 else None
+        )
+    return result
 
 
 def classify_verdict(naked_agg: dict[str, Any], katopsis_agg: dict[str, Any]) -> str:
@@ -360,21 +426,27 @@ def aggregate_report(
     warnings: list[str] | None = None,
     anonymize: bool = False,
     isolate_cli_map: bool = False,
+    resolved_model: str = "",
+    effort: str = "",
+    cli_version: str = "",
+    pricing: dict[str, float | None] | None = None,
+    stale_info: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Aggregate paired trials into a deterministic, optionally anonymized report dict."""
+    norm_pricing = _normalize_pricing(pricing)
     methodology = _build_methodology(runner, use_focus, isolate_cli_map)
     naked_all = [t for t in trials if t.arm == "naked"]
     katopsis_all = [t for t in trials if t.arm == "katopsis"]
-    naked_overall = _aggregate_arm(naked_all)
-    katopsis_overall = _aggregate_arm(katopsis_all)
+    naked_overall = _aggregate_arm(naked_all, pricing=norm_pricing)
+    katopsis_overall = _aggregate_arm(katopsis_all, pricing=norm_pricing)
     overall_verdict = classify_verdict(naked_overall, katopsis_overall)
 
     task_entries: list[dict[str, Any]] = []
     for task in tasks:
         n_trials = [t for t in trials if t.task_id == task.id and t.arm == "naked"]
         k_trials = [t for t in trials if t.task_id == task.id and t.arm == "katopsis"]
-        n_agg = _aggregate_arm(n_trials)
-        k_agg = _aggregate_arm(k_trials)
+        n_agg = _aggregate_arm(n_trials, pricing=norm_pricing)
+        k_agg = _aggregate_arm(k_trials, pricing=norm_pricing)
         entry: dict[str, Any] = {
             "task_id": task.id,
             "category": task.category,
@@ -422,6 +494,21 @@ def aggregate_report(
         "total_loc": total_loc,
         "task_count": len(tasks),
     }
+    if resolved_model:
+        metadata["resolved_model"] = resolved_model
+    if effort:
+        metadata["effort"] = effort
+    if cli_version:
+        metadata["cli_version"] = cli_version
+    if norm_pricing is not None:
+        metadata["pricing"] = norm_pricing
+    if stale_info is not None:
+        if anonymize:
+            metadata["staleness"] = {
+                k: v for k, v in stale_info.items() if k not in {"affected_expected_files", "renamed_files"}
+            }
+        else:
+            metadata["staleness"] = dict(stale_info)
     if not anonymize:
         metadata["repo_name"] = repo_name
         metadata["root_path"] = root_path
@@ -450,6 +537,16 @@ def aggregate_report(
         ),
         "verdict": overall_verdict,
     }
+    if norm_pricing is not None:
+        overall["delta_cost_pct"] = _pct_delta(
+            naked_overall["cost_usd"]["total"],
+            katopsis_overall["cost_usd"]["total"],
+        )
+        n_cp = naked_overall.get("cost_per_passed_task_usd")
+        k_cp = katopsis_overall.get("cost_per_passed_task_usd")
+        overall["delta_cost_per_passed_pct"] = (
+            _pct_delta(n_cp, k_cp) if n_cp is not None and k_cp is not None else None
+        )
 
     hash_basis = {
         "metadata": {
@@ -538,41 +635,97 @@ def render_report_markdown(report: dict[str, Any]) -> str:
         if n_eff_score == 0.0 and k_eff_score > 0.0
         else f"{ov.get('delta_efficiency_pct', 0.0):+.2f}%"
     )
+    n_tok_passed = n_ov.get("uncached_tokens_per_passed_task")
+    k_tok_passed = k_ov.get("uncached_tokens_per_passed_task")
+    n_tok_passed_str = f"{n_tok_passed:,.1f}" if n_tok_passed is not None else "n/a (0 passed)"
+    k_tok_passed_str = f"{k_tok_passed:,.1f}" if k_tok_passed is not None else "n/a (0 passed)"
+    tok_passed_delta = (
+        f"{_pct_delta(n_tok_passed, k_tok_passed):+.2f}%"
+        if n_tok_passed is not None and k_tok_passed is not None
+        else "-"
+    )
+
     lines = [
         title,
         "",
         "## Setup",
         f"- **Runner / Model:** `{meta['runner']}` / `{meta['model'] or 'default'}`",
-        f"- **Katopsis Version:** `{meta['katopsis_version']}`",
-        f"- **Repo Scale:** {meta['total_files']:,} files, {meta['total_loc']:,} LOC",
-        f"- **Budget:** {meta['budget_tokens']:,} tokens | **Cache:** `{meta['use_cache']}` | **Focus:** `{meta['use_focus']}` | **Runs/Task:** {meta['runs_per_task']}",
-        f"- **Map Isolation (Arm A):** {isolation_label}",
-        f"- **Overall Verdict:** **{ov['verdict']}**",
-        f"- **Metrics SHA-256:** `{report['metrics_hash']}`",
-        "",
-        "## Overall Summary (Mean / Median)",
-        "",
-        "| Metric | Naked Agent (Arm A) | Katopsis Agent (Arm B) | Delta |",
-        "| :--- | ---: | ---: | ---: |",
-        f"| Total Tokens | {n_ov['total_tokens']['mean']:.1f} / {n_ov['total_tokens']['median']:.1f} | {k_ov['total_tokens']['mean']:.1f} / {k_ov['total_tokens']['median']:.1f} | {ov['delta_tokens_pct']:+.2f}% |",
-        f"| Input Tokens | {n_ov['input_tokens']['mean']:.1f} / {n_ov['input_tokens']['median']:.1f} | {k_ov['input_tokens']['mean']:.1f} / {k_ov['input_tokens']['median']:.1f} | - |",
-        f"| Cached Input Tokens | {n_ov['cached_tokens']['mean']:.1f} / {n_ov['cached_tokens']['median']:.1f} | {k_ov['cached_tokens']['mean']:.1f} / {k_ov['cached_tokens']['median']:.1f} | - |",
-        f"| Effective (Uncached) Tokens | {n_ov['effective_tokens']['mean']:.1f} / {n_ov['effective_tokens']['median']:.1f} | {k_ov['effective_tokens']['mean']:.1f} / {k_ov['effective_tokens']['median']:.1f} | {ov['delta_uncached_tokens_pct']:+.2f}% |",
-        f"| Output Tokens | {n_ov['output_tokens']['mean']:.1f} / {n_ov['output_tokens']['median']:.1f} | {k_ov['output_tokens']['mean']:.1f} / {k_ov['output_tokens']['median']:.1f} | - |",
-        f"| Map Size (est. tokens) | 0.0 / 0.0 | {k_ov.get('map_tokens', zero_stat)['mean']:.1f} / {k_ov.get('map_tokens', zero_stat)['median']:.1f} | billed to Arm B |",
-        f"| Map Prep Time (ms) | 0.0 / 0.0 | {k_ov['prep_time_ms']['mean']:.1f} / {k_ov['prep_time_ms']['median']:.1f} | billed to Arm B |",
-        f"| Total Wall Time (ms) | {n_ov['total_wall_ms']['mean']:.1f} / {n_ov['total_wall_ms']['median']:.1f} | {k_ov['total_wall_ms']['mean']:.1f} / {k_ov['total_wall_ms']['median']:.1f} | {ov['delta_wall_ms_pct']:+.2f}% |",
-        f"| Tool Calls | {n_ov['tool_calls']['mean']:.2f} / {n_ov['tool_calls']['median']:.2f} | {k_ov['tool_calls']['mean']:.2f} / {k_ov['tool_calls']['median']:.2f} | {ov['delta_tool_calls_pct']:+.2f}% |",
-        f"| LLM Turns | {n_ov.get('turns', zero_stat)['mean']:.2f} / {n_ov.get('turns', zero_stat)['median']:.2f} | {k_ov.get('turns', zero_stat)['mean']:.2f} / {k_ov.get('turns', zero_stat)['median']:.2f} | - |",
-        f"| Score | {n_ov['score']['mean']:.3f} / {n_ov['score']['median']:.3f} | {k_ov['score']['mean']:.3f} / {k_ov['score']['median']:.3f} | {ov['delta_score']:+.3f} |",
-        f"| Pass Rate | {n_ov['pass_rate'] * 100:.1f}% | {k_ov['pass_rate'] * 100:.1f}% | - |",
-        f"| Efficiency (Score / 1K Uncached) | {n_eff_score:.4f} | {k_eff_score:.4f} | {eff_delta_str} |",
-        "",
-        "## Per-Task Breakdown",
-        "",
-        "| Task | Category | Items | Total Tokens (A -> B) | Uncached Tokens (A -> B) | Wall ms (A -> B) | Tools / Turns (A -> B) | Score (A -> B) | Verdict |",
-        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |",
     ]
+    meta_extras: list[str] = []
+    if meta.get("resolved_model"):
+        meta_extras.append(f"**Resolved Model:** `{meta['resolved_model']}`")
+    if meta.get("effort"):
+        meta_extras.append(f"**Effort:** `{meta['effort']}`")
+    if meta.get("cli_version"):
+        meta_extras.append(f"**CLI Version:** `{meta['cli_version']}`")
+    if meta_extras:
+        lines.append("- " + " | ".join(meta_extras))
+    if meta.get("staleness"):
+        st = meta["staleness"]
+        lines.append(
+            f"- **Stale Map Ref:** `{st.get('ref', '')}` (`{st.get('resolved_sha', '')}`) | "
+            f"**Drift:** +{st.get('added', 0)} ~{st.get('modified', 0)} -{st.get('deleted', 0)} "
+            f"R{st.get('renamed', 0)} | "
+            f"**Expected Files Affected:** {st.get('expected_files_affected', 0)}/{st.get('expected_files_total', 0)} | "
+            f"**Dirty Tree:** `{st.get('working_tree_dirty', False)}` | "
+            f"**git_context_omitted:** `{st.get('git_context_omitted', True)}`"
+        )
+    lines.extend(
+        [
+            f"- **Katopsis Version:** `{meta['katopsis_version']}`",
+            f"- **Repo Scale:** {meta['total_files']:,} files, {meta['total_loc']:,} LOC",
+            f"- **Budget:** {meta['budget_tokens']:,} tokens | **Cache:** `{meta['use_cache']}` | **Focus:** `{meta['use_focus']}` | **Runs/Task:** {meta['runs_per_task']}",
+            f"- **Map Isolation (Arm A):** {isolation_label}",
+            f"- **Overall Verdict:** **{ov['verdict']}**",
+            f"- **Metrics SHA-256:** `{report['metrics_hash']}`",
+            "",
+            "## Overall Summary (Mean / Median)",
+            "",
+            "| Metric | Naked Agent (Arm A) | Katopsis Agent (Arm B) | Delta |",
+            "| :--- | ---: | ---: | ---: |",
+            f"| Total Tokens | {n_ov['total_tokens']['mean']:.1f} / {n_ov['total_tokens']['median']:.1f} | {k_ov['total_tokens']['mean']:.1f} / {k_ov['total_tokens']['median']:.1f} | {ov['delta_tokens_pct']:+.2f}% |",
+            f"| Input Tokens | {n_ov['input_tokens']['mean']:.1f} / {n_ov['input_tokens']['median']:.1f} | {k_ov['input_tokens']['mean']:.1f} / {k_ov['input_tokens']['median']:.1f} | - |",
+            f"| Cached Input Tokens | {n_ov['cached_tokens']['mean']:.1f} / {n_ov['cached_tokens']['median']:.1f} | {k_ov['cached_tokens']['mean']:.1f} / {k_ov['cached_tokens']['median']:.1f} | - |",
+            f"| Effective (Uncached) Tokens | {n_ov['effective_tokens']['mean']:.1f} / {n_ov['effective_tokens']['median']:.1f} | {k_ov['effective_tokens']['mean']:.1f} / {k_ov['effective_tokens']['median']:.1f} | {ov['delta_uncached_tokens_pct']:+.2f}% |",
+            f"| Output Tokens | {n_ov['output_tokens']['mean']:.1f} / {n_ov['output_tokens']['median']:.1f} | {k_ov['output_tokens']['mean']:.1f} / {k_ov['output_tokens']['median']:.1f} | - |",
+            f"| Map Size (est. tokens) | 0.0 / 0.0 | {k_ov.get('map_tokens', zero_stat)['mean']:.1f} / {k_ov.get('map_tokens', zero_stat)['median']:.1f} | billed to Arm B |",
+            f"| Map Prep Time (ms) | 0.0 / 0.0 | {k_ov['prep_time_ms']['mean']:.1f} / {k_ov['prep_time_ms']['median']:.1f} | billed to Arm B |",
+            f"| Total Wall Time (ms) | {n_ov['total_wall_ms']['mean']:.1f} / {n_ov['total_wall_ms']['median']:.1f} | {k_ov['total_wall_ms']['mean']:.1f} / {k_ov['total_wall_ms']['median']:.1f} | {ov['delta_wall_ms_pct']:+.2f}% |",
+            f"| Tool Calls | {n_ov['tool_calls']['mean']:.2f} / {n_ov['tool_calls']['median']:.2f} | {k_ov['tool_calls']['mean']:.2f} / {k_ov['tool_calls']['median']:.2f} | {ov['delta_tool_calls_pct']:+.2f}% |",
+            f"| LLM Turns | {n_ov.get('turns', zero_stat)['mean']:.2f} / {n_ov.get('turns', zero_stat)['median']:.2f} | {k_ov.get('turns', zero_stat)['mean']:.2f} / {k_ov.get('turns', zero_stat)['median']:.2f} | - |",
+            f"| Score | {n_ov['score']['mean']:.3f} / {n_ov['score']['median']:.3f} | {k_ov['score']['mean']:.3f} / {k_ov['score']['median']:.3f} | {ov['delta_score']:+.3f} |",
+            f"| Pass Rate | {n_ov['pass_rate'] * 100:.1f}% | {k_ov['pass_rate'] * 100:.1f}% | - |",
+            f"| Uncached Tokens / Passed Task | {n_tok_passed_str} | {k_tok_passed_str} | {tok_passed_delta} |",
+            f"| Efficiency (Score / 1K Uncached) | {n_eff_score:.4f} | {k_eff_score:.4f} | {eff_delta_str} |",
+        ]
+    )
+    if meta.get("pricing") and "cost_usd" in n_ov and "cost_usd" in k_ov:
+        n_cost = n_ov["cost_usd"]
+        k_cost = k_ov["cost_usd"]
+        n_cp = n_ov.get("cost_per_passed_task_usd")
+        k_cp = k_ov.get("cost_per_passed_task_usd")
+        n_cp_str = f"${n_cp:.6f}" if n_cp is not None else "n/a (0 passed)"
+        k_cp_str = f"${k_cp:.6f}" if k_cp is not None else "n/a (0 passed)"
+        cp_delta = (
+            f"{ov['delta_cost_per_passed_pct']:+.2f}%"
+            if ov.get("delta_cost_per_passed_pct") is not None
+            else "-"
+        )
+        lines.extend(
+            [
+                f"| Estimated Cost (USD, total / mean) | ${n_cost['total']:.6f} / ${n_cost['mean']:.6f} | ${k_cost['total']:.6f} / ${k_cost['mean']:.6f} | {ov.get('delta_cost_pct', 0.0):+.2f}% |",
+                f"| Cost / Passed Task (USD) | {n_cp_str} | {k_cp_str} | {cp_delta} |",
+            ]
+        )
+    lines.extend(
+        [
+            "",
+            "## Per-Task Breakdown",
+            "",
+            "| Task | Category | Items | Total Tokens (A -> B) | Uncached Tokens (A -> B) | Wall ms (A -> B) | Tools / Turns (A -> B) | Score (A -> B) | Verdict |",
+            "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |",
+        ]
+    )
     for task in report["tasks"]:
         nt = task["naked"]
         kt = task["katopsis"]

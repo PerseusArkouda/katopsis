@@ -3,12 +3,14 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import posixpath
 import re
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from katopsis.discovery import is_auxiliary_path
 from katopsis.models import DiscoveredFile, StackInfo
 
 try:
@@ -18,6 +20,7 @@ except ImportError:  # pragma: no cover - Python 3.10 fallback
 
 INSTRUCTION_FILES: tuple[str, ...] = (
     "AGENTS.md",
+    "AGENTS.override.md",
     "CLAUDE.md",
     "GEMINI.md",
     ".cursorrules",
@@ -30,6 +33,12 @@ INSTRUCTION_FILES: tuple[str, ...] = (
     "CODING_STANDARDS.md",
     "README.md",
 )
+
+NESTED_AGENT_RULE_FILENAMES: frozenset[str] = frozenset(
+    {"AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "GEMINI.md"}
+)
+
+CODEX_DOC_MAX_BYTES = 32_768
 
 MANIFEST_NAMES: frozenset[str] = frozenset(
     {
@@ -409,9 +418,58 @@ def detect_stack(root: Path, files: list[DiscoveredFile]) -> StackInfo:
     commands: dict[str, str] = {}
 
     file_set = {f.rel_path for f in files}
+    size_by_rel = {f.rel_path: f.size_bytes for f in files}
     for inst in INSTRUCTION_FILES:
         if inst in file_set or (root / inst).is_file():
             instruction_files.append(inst)
+            if inst not in size_by_rel:
+                with contextlib.suppress(OSError):
+                    size_by_rel[inst] = (root / inst).stat().st_size
+
+    _test_dir_names = {"test", "tests", "__tests__", "spec", "specs", "e2e", "fixtures"}
+    nested_instruction_files: list[str] = sorted(
+        {
+            f.rel_path
+            for f in files
+            if "/" in f.rel_path
+            and posixpath.basename(f.rel_path) in NESTED_AGENT_RULE_FILENAMES
+            and not f.is_test
+            and not is_auxiliary_path(f.rel_path)
+            and not (set(f.rel_path.lower().split("/")[:-1]) & _test_dir_names)
+        }
+    )
+
+    # Codex project_doc_max_bytes (32 KiB) applies strictly to the root-to-dir chain
+    # of AGENTS.override.md / AGENTS.md (one active file per dir; override wins).
+    codex_active_by_dir: dict[str, tuple[str, int]] = {}
+    codex_candidates = [
+        p
+        for p in (*instruction_files, *nested_instruction_files)
+        if posixpath.basename(p) in {"AGENTS.md", "AGENTS.override.md"}
+    ]
+    for rel_path in codex_candidates:
+        dir_rel = posixpath.dirname(rel_path)
+        name = posixpath.basename(rel_path)
+        size = size_by_rel.get(rel_path, 0)
+        existing = codex_active_by_dir.get(dir_rel)
+        if existing is None or (
+            name == "AGENTS.override.md" and posixpath.basename(existing[0]) != "AGENTS.override.md"
+        ):
+            codex_active_by_dir[dir_rel] = (rel_path, size)
+
+    codex_doc_chain_warnings: list[tuple[str, int]] = []
+    for dir_rel, (active_path, active_size) in codex_active_by_dir.items():
+        chain_bytes = active_size
+        if dir_rel:
+            parts = dir_rel.split("/")
+            for depth in range(len(parts)):
+                ancestor_dir = "/".join(parts[:depth])
+                anc = codex_active_by_dir.get(ancestor_dir)
+                if anc is not None:
+                    chain_bytes += anc[1]
+        if chain_bytes > CODEX_DOC_MAX_BYTES:
+            codex_doc_chain_warnings.append((active_path, chain_bytes))
+    codex_doc_chain_warnings.sort(key=lambda item: (-item[1], item[0]))
 
     for f in files:
         if f.language != "Other" and not f.is_config and f.language != "Markdown":
@@ -471,4 +529,6 @@ def detect_stack(root: Path, files: list[DiscoveredFile]) -> StackInfo:
         commands=dict(sorted(commands.items())),
         manifests=sorted(manifests),
         instruction_files=sorted(set(instruction_files)),
+        nested_instruction_files=nested_instruction_files,
+        codex_doc_chain_warnings=codex_doc_chain_warnings,
     )

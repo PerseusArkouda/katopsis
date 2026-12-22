@@ -92,6 +92,8 @@ class StackInfo:
     commands: dict[str, str] = field(default_factory=dict)
     manifests: list[str] = field(default_factory=list)
     instruction_files: list[str] = field(default_factory=list)
+    nested_instruction_files: list[str] = field(default_factory=list)
+    codex_doc_chain_warnings: list[tuple[str, int]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

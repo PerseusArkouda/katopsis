@@ -122,6 +122,7 @@
           </div>
           <div class="meter-bar"><div id="meter-fill" class="meter-fill"></div></div>
         </div>
+        <p id="large-repo-tip" class="hint" hidden data-i18n="large_repo_tip">Large repo detected: prefer Focus Slice (--focus) for targeted agent tasks or --workspaces for monorepos.</p>
 
         <div class="meta-block">
           <h3 data-i18n="lbl_languages">Languages</h3>
@@ -329,6 +330,7 @@
                 <input id="bench-focus" type="checkbox" />
                 <span data-i18n="bench_lbl_focus">Use Focus Mode per task (smaller targeted map)</span>
               </label>
+              <p id="bench-large-repo-tip" class="hint" hidden data-i18n="bench_large_repo_tip">Large repo detected: enable Focus Mode above for targeted benchmark tasks.</p>
               <span class="hint" data-i18n="bench_hint_focus">Builds a smaller slice around each question instead of sending the whole project map.</span>
             </div>
             <div class="bench-option-item">

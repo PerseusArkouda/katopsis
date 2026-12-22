@@ -13,10 +13,12 @@ import urllib.error
 import urllib.request
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from katopsis.benchmark.scoring import TaskSpec
 from katopsis.benchmark.tools import TOOL_SCHEMAS, RepoToolkit
+from katopsis.stack import _parse_toml_minimal
 
 
 @dataclass
@@ -30,6 +32,7 @@ class RunnerResult:
     turns: int
     llm_wall_ms: float
     error: str = ""
+    resolved_model: str = ""
 
 
 SYSTEM_PROMPT = (
@@ -94,9 +97,63 @@ def _estimate_tokens(text: str) -> int:
     return max(1, len(text) // 4) if text else 0
 
 
+def _probe_cli_version(bin_name: str, timeout: int = 5) -> str:
+    """Return the first non-empty version line for a CLI executable, or '' on error/timeout."""
+    executable = shutil.which(bin_name)
+    if not executable:
+        return ""
+    try:
+        proc = subprocess.run(
+            [executable, "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    output = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        if line:
+            return line[:80]
+    return ""
+
+
+def _read_codex_config_defaults(config_path: Path | None = None) -> tuple[str, str]:
+    """Read strictly model and model_reasoning_effort from ~/.codex/config.toml."""
+    path = config_path if config_path is not None else (Path.home() / ".codex" / "config.toml")
+    if not path.is_file():
+        return "", ""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "", ""
+    parsed = _parse_toml_minimal(text)
+    if not isinstance(parsed, dict):
+        return "", ""
+    raw_model = parsed.get("model")
+    raw_effort = parsed.get("model_reasoning_effort")
+    model = raw_model.strip() if isinstance(raw_model, str) else ""
+    effort = raw_effort.strip() if isinstance(raw_effort, str) else ""
+    return model, effort
+
+
 class BaseRunner(ABC):
     name: str
     model: str
+    effort: str = ""
+    cli_version: str = ""
+
+    def get_runner_metadata(self) -> dict[str, str]:
+        return {
+            "model": self.model,
+            "resolved_model": self.model,
+            "effort": self.effort,
+            "cli_version": self.cli_version,
+        }
 
     @abstractmethod
     def run_task(
@@ -150,6 +207,7 @@ class OpenAIRunner(BaseRunner):
         retry_sleep_ms = 0.0
         answer = ""
         error = ""
+        resolved_model = ""
 
         try:
             for turns in range(1, max_turns + 1):
@@ -169,6 +227,8 @@ class OpenAIRunner(BaseRunner):
                     cancel_event=cancel_event,
                 )
                 retry_sleep_ms += slept_ms
+                if not resolved_model and isinstance(resp.get("model"), str) and resp["model"].strip():
+                    resolved_model = resp["model"].strip()
                 usage = resp.get("usage") or {}
                 input_tokens += int(usage.get("prompt_tokens", 0))
                 output_tokens += int(usage.get("completion_tokens", 0))
@@ -213,6 +273,7 @@ class OpenAIRunner(BaseRunner):
             turns=turns,
             llm_wall_ms=round(wall_ms, 2),
             error=error,
+            resolved_model=resolved_model or self.model,
         )
 
 
@@ -258,6 +319,7 @@ class AnthropicRunner(BaseRunner):
         retry_sleep_ms = 0.0
         answer = ""
         error = ""
+        resolved_model = ""
 
         try:
             for turns in range(1, max_turns + 1):
@@ -278,6 +340,8 @@ class AnthropicRunner(BaseRunner):
                     cancel_event=cancel_event,
                 )
                 retry_sleep_ms += slept_ms
+                if not resolved_model and isinstance(resp.get("model"), str) and resp["model"].strip():
+                    resolved_model = resp["model"].strip()
                 usage = resp.get("usage") or {}
                 input_tokens += int(usage.get("input_tokens", 0))
                 output_tokens += int(usage.get("output_tokens", 0))
@@ -318,6 +382,7 @@ class AnthropicRunner(BaseRunner):
             turns=turns,
             llm_wall_ms=round(wall_ms, 2),
             error=error,
+            resolved_model=resolved_model or self.model,
         )
 
 
@@ -363,6 +428,7 @@ class GeminiRunner(BaseRunner):
         retry_sleep_ms = 0.0
         answer = ""
         error = ""
+        resolved_model = ""
 
         try:
             for turns in range(1, max_turns + 1):
@@ -381,6 +447,9 @@ class GeminiRunner(BaseRunner):
                     cancel_event=cancel_event,
                 )
                 retry_sleep_ms += slept_ms
+                raw_ver = resp.get("modelVersion") or resp.get("model")
+                if not resolved_model and isinstance(raw_ver, str) and raw_ver.strip():
+                    resolved_model = raw_ver.strip()
                 usage = resp.get("usageMetadata") or {}
                 input_tokens += int(usage.get("promptTokenCount", 0))
                 output_tokens += int(usage.get("candidatesTokenCount", 0)) + int(usage.get("thoughtsTokenCount", 0))
@@ -423,6 +492,7 @@ class GeminiRunner(BaseRunner):
             turns=turns,
             llm_wall_ms=round(wall_ms, 2),
             error=error,
+            resolved_model=resolved_model or self.model,
         )
 
 
@@ -457,8 +527,24 @@ class ClaudeCliRunner(BaseRunner):
 
     name = "claude-cli"
 
-    def __init__(self, model: str = "") -> None:
+    def __init__(self, model: str = "", effort: str = "") -> None:
         self.model = model
+        self.effort = effort.strip()
+        self._cli_version_cache: str | None = None
+
+    @property
+    def cli_version(self) -> str:
+        if self._cli_version_cache is None:
+            self._cli_version_cache = _probe_cli_version("claude")
+        return self._cli_version_cache
+
+    def get_runner_metadata(self) -> dict[str, str]:
+        return {
+            "model": self.model,
+            "resolved_model": self.model,
+            "effort": self.effort,
+            "cli_version": self.cli_version,
+        }
 
     def run_task(
         self,
@@ -476,6 +562,8 @@ class ClaudeCliRunner(BaseRunner):
         cmd = ["claude", "-p", "--output-format", "json", "--allowedTools", "Read,Glob,Grep"]
         if self.model:
             cmd.extend(["--model", self.model])
+        if self.effort:
+            cmd.extend(["--effort", self.effort])
         try:
             stdout, stderr, code, elapsed_ms = _run_cli_command(cmd, str(toolkit.root), stdin_text=prompt)
         except (OSError, subprocess.SubprocessError) as exc:
@@ -491,12 +579,14 @@ class ClaudeCliRunner(BaseRunner):
                 return RunnerResult("", 0, 0, 0, 0, 0, 0, elapsed_ms, error=(stderr.strip() or f"CLI exited with code {code}")[:500])
             in_tok = _estimate_tokens(prompt)
             out_tok = _estimate_tokens(answer_raw)
-            return RunnerResult(answer_raw, in_tok, out_tok, 0, in_tok + out_tok, 0, 1, elapsed_ms)
+            return RunnerResult(answer_raw, in_tok, out_tok, 0, in_tok + out_tok, 0, 1, elapsed_ms, resolved_model=self.model)
 
         usage = data.get("usage") or {}
         in_tok = int(usage.get("input_tokens", 0))
         out_tok = int(usage.get("output_tokens", 0))
         cached = int(usage.get("cache_read_input_tokens", 0))
+        raw_model = data.get("model")
+        resolved_model = raw_model.strip() if isinstance(raw_model, str) and raw_model.strip() else self.model
         answer = str(data.get("result") or data.get("text") or "")
         if code != 0 and not answer.strip():
             err_msg = (stderr.strip() or str(data.get("error") or f"CLI exited with code {code}"))[:500]
@@ -511,6 +601,7 @@ class ClaudeCliRunner(BaseRunner):
             tool_calls=max(0, turns - 1),
             turns=turns,
             llm_wall_ms=elapsed_ms,
+            resolved_model=resolved_model,
         )
 
 
@@ -519,8 +610,31 @@ class CodexCliRunner(BaseRunner):
 
     name = "codex-cli"
 
-    def __init__(self, model: str = "") -> None:
+    def __init__(self, model: str = "", effort: str = "") -> None:
         self.model = model
+        self.effort = effort.strip()
+        self._cli_version_cache: str | None = None
+        self._config_defaults_cache: tuple[str, str] | None = None
+
+    @property
+    def cli_version(self) -> str:
+        if self._cli_version_cache is None:
+            self._cli_version_cache = _probe_cli_version("codex")
+        return self._cli_version_cache
+
+    def _get_config_defaults(self) -> tuple[str, str]:
+        if self._config_defaults_cache is None:
+            self._config_defaults_cache = _read_codex_config_defaults()
+        return self._config_defaults_cache
+
+    def get_runner_metadata(self) -> dict[str, str]:
+        cfg_model, cfg_effort = self._get_config_defaults()
+        return {
+            "model": self.model,
+            "resolved_model": self.model or cfg_model,
+            "effort": self.effort or cfg_effort,
+            "cli_version": self.cli_version,
+        }
 
     def run_task(
         self,
@@ -538,6 +652,8 @@ class CodexCliRunner(BaseRunner):
         cmd = ["codex", "exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check"]
         if self.model:
             cmd.extend(["-m", self.model])
+        if self.effort:
+            cmd.extend(["-c", f'model_reasoning_effort="{self.effort}"'])
         cmd.append("-")
         try:
             stdout, stderr, code, elapsed_ms = _run_cli_command(cmd, str(toolkit.root), stdin_text=prompt)
@@ -550,6 +666,7 @@ class CodexCliRunner(BaseRunner):
         in_tok = out_tok = cached = tool_calls = turns = 0
         answer_parts: list[str] = []
         event_errors: list[str] = []
+        resolved_model = ""
         for line in stdout.splitlines():
             line = line.strip()
             if not line.startswith("{"):
@@ -558,6 +675,8 @@ class CodexCliRunner(BaseRunner):
                 evt = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if not resolved_model and isinstance(evt.get("model"), str) and evt["model"].strip():
+                resolved_model = evt["model"].strip()
             evt_type = str(evt.get("type", ""))
             if evt_type in {"error", "turn.failed"}:
                 err_obj = evt.get("error") or evt.get("message") or ""
@@ -590,6 +709,8 @@ class CodexCliRunner(BaseRunner):
         if in_tok == 0 and out_tok == 0 and answer:
             in_tok = _estimate_tokens(prompt)
             out_tok = _estimate_tokens(answer)
+        if not resolved_model:
+            resolved_model = self.model or self._get_config_defaults()[0]
         return RunnerResult(
             answer=answer,
             input_tokens=in_tok,
@@ -599,6 +720,7 @@ class CodexCliRunner(BaseRunner):
             tool_calls=tool_calls,
             turns=max(1, turns),
             llm_wall_ms=elapsed_ms,
+            resolved_model=resolved_model,
         )
 
 
@@ -607,8 +729,24 @@ class AgyCliRunner(BaseRunner):
 
     name = "agy-cli"
 
-    def __init__(self, model: str = "") -> None:
+    def __init__(self, model: str = "", effort: str = "") -> None:
         self.model = model
+        self.effort = effort.strip()
+        self._cli_version_cache: str | None = None
+
+    @property
+    def cli_version(self) -> str:
+        if self._cli_version_cache is None:
+            self._cli_version_cache = _probe_cli_version("agy")
+        return self._cli_version_cache
+
+    def get_runner_metadata(self) -> dict[str, str]:
+        return {
+            "model": self.model,
+            "resolved_model": self.model,
+            "effort": self.effort,
+            "cli_version": self.cli_version,
+        }
 
     def run_task(
         self,
@@ -655,6 +793,8 @@ class AgyCliRunner(BaseRunner):
         ]
         if self.model:
             cmd.extend(["--model", self.model])
+        if self.effort:
+            cmd.extend(["--effort", self.effort])
         cmd.extend(["-p", prompt_arg])
         try:
             stdout, stderr, code, elapsed_ms = _run_cli_command(cmd, str(toolkit.root))
@@ -701,7 +841,7 @@ class AgyCliRunner(BaseRunner):
                     return RunnerResult("", 0, 0, 0, 0, 0, 0, elapsed_ms, error=err_msg)
                 in_tok = _estimate_tokens(prompt_arg)
                 out_tok = _estimate_tokens(answer_raw)
-                return RunnerResult(answer_raw, in_tok, out_tok, 0, in_tok + out_tok, tool_calls, max(1, llm_turns), elapsed_ms)
+                return RunnerResult(answer_raw, in_tok, out_tok, 0, in_tok + out_tok, tool_calls, max(1, llm_turns), elapsed_ms, resolved_model=self.model)
 
         status = str(result_obj.get("status") or "").upper()
         answer = str(result_obj.get("response") or result_obj.get("text") or "")
@@ -709,6 +849,8 @@ class AgyCliRunner(BaseRunner):
             err_msg = (str(result_obj.get("error") or "") or stderr.strip() or f"CLI exited with code {code}")[:500]
             return RunnerResult("", 0, 0, 0, 0, 0, 0, elapsed_ms, error=err_msg)
 
+        raw_model = result_obj.get("model")
+        resolved_model = raw_model.strip() if isinstance(raw_model, str) and raw_model.strip() else self.model
         usage = result_obj.get("usage") or {}
         uncached_in = int(usage.get("input_tokens", 0))
         cached = int(usage.get("cache_read_tokens", 0))
@@ -741,6 +883,7 @@ class AgyCliRunner(BaseRunner):
             turns=turns,
             llm_wall_ms=elapsed_ms,
             error=denied_err,
+            resolved_model=resolved_model,
         )
 
 
@@ -1016,7 +1159,14 @@ def list_provider_models(
     )
 
 
-def build_runner(name: str, *, model: str = "", base_url: str = "", api_key: str = "") -> BaseRunner:
+def build_runner(
+    name: str,
+    *,
+    model: str = "",
+    base_url: str = "",
+    api_key: str = "",
+    effort: str = "",
+) -> BaseRunner:
     """Instantiate a benchmark runner by CLI/UI name."""
     key = name.strip().lower()
     if key == "openai":
@@ -1026,11 +1176,11 @@ def build_runner(name: str, *, model: str = "", base_url: str = "", api_key: str
     if key == "gemini":
         return GeminiRunner(model=model, base_url=base_url, api_key=api_key)
     if key == "agy-cli":
-        return AgyCliRunner(model=model)
+        return AgyCliRunner(model=model, effort=effort)
     if key == "claude-cli":
-        return ClaudeCliRunner(model=model)
+        return ClaudeCliRunner(model=model, effort=effort)
     if key == "codex-cli":
-        return CodexCliRunner(model=model)
+        return CodexCliRunner(model=model, effort=effort)
     if key == "mock":
         return MockRunner(model=model or "mock-v1")
     raise ValueError(

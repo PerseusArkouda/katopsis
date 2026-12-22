@@ -218,5 +218,7 @@
   "bench_status_copied_anon": "Η ανώνυμη αναφορά αντιγράφηκε! Κάνε επικόλληση στο GitHub Discussions.",
   "bench_status_select_folder": "Επίλεξε πρώτα έναν φάκελο project στην πλαϊνή μπάρα.",
   "bench_status_started": "Το benchmark ξεκίνησε...",
-  "bench_status_cancelling": "Ακύρωση μετά την τρέχουσα κλήση..."
+  "bench_status_cancelling": "Ακύρωση μετά την τρέχουσα κλήση...",
+  "large_repo_tip": "Εντοπίστηκε μεγάλο repo: προτίμησε Focus Slice (--focus) για στοχευμένα tasks ή --workspaces για monorepos.",
+  "bench_large_repo_tip": "Εντοπίστηκε μεγάλο repo: ενεργοποίησε το Focus Mode παραπάνω για στοχευμένα benchmark tasks."
 }
