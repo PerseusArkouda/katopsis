@@ -2,8 +2,8 @@
 # Codebase Map: `katopsis`
 
 ## 1. Snapshot & Ground Rules
-- **Git:** branch `main` @ `0281356` (dirty (4 changes))
-- **Scale:** 79 files, 19,987 LOC | **Detail Tier:** `full` (budget: 10,000 tokens)
+- **Git:** branch `main` @ `ee27b0d` (dirty (1 changes))
+- **Scale:** 79 files, 19,896 LOC | **Detail Tier:** `full` (budget: 10,000 tokens)
 - **Agent Usage:** Deterministic map from disk; answer structure, symbol, and dependency questions directly before opening files. Drill down on demand: `katopsis scan . --focus <term> --hops 2 --stdout` | `katopsis diff . --stdout`
 - **Human Instructions (Authoritative — Read First):** `AGENTS.md`, `CONTRIBUTING.md`, `README.md`
 
@@ -155,7 +155,7 @@
 - **Core Dependency Hubs (most imported internally):**
   - `src/katopsis/models.py` (imported by 16, imports 0, score 51.5) | used by: `src/katopsis/discovery.py`, `src/katopsis/engine.py`, `src/katopsis/renderer.py`, `src/katopsis/extractors/base.py`, `src/katopsis/slicer.py` (+11)
   - `src/katopsis/budget.py` (imported by 8, imports 1, score 25.4) | imports: `src/katopsis/discovery.py` | used by: `src/katopsis/engine.py`, `src/katopsis/renderer.py`, `src/katopsis/slicer.py`, `src/katopsis/ui/server.py`, `src/katopsis/cli.py` (+3)
-  - `src/katopsis/discovery.py` (imported by 7, imports 1, score 25.84) | imports: `src/katopsis/models.py` | used by: `src/katopsis/budget.py`, `src/katopsis/engine.py`, `src/katopsis/renderer.py`, `src/katopsis/slicer.py`, `src/katopsis/graph.py` (+2)
+  - `src/katopsis/discovery.py` (imported by 7, imports 1, score 25.92) | imports: `src/katopsis/models.py` | used by: `src/katopsis/budget.py`, `src/katopsis/engine.py`, `src/katopsis/renderer.py`, `src/katopsis/slicer.py`, `src/katopsis/graph.py` (+2)
   - `src/katopsis/engine.py` (imported by 6, imports 12, score 18.7) | imports: `src/katopsis/models.py`, `src/katopsis/discovery.py`, `src/katopsis/budget.py`, `src/katopsis/slicer.py`, `src/katopsis/stack.py` (+7) | used by: `src/katopsis/ui/server.py`, `src/katopsis/cli.py`, `src/katopsis/onboarding.py`, `src/katopsis/diff_mode.py`, `src/katopsis/workspaces.py` (+1)
   - `src/katopsis/renderer.py` (imported by 6, imports 4, score 18.7) | imports: `src/katopsis/models.py`, `src/katopsis/discovery.py`, `src/katopsis/budget.py`, `src/katopsis/__init__.py` | used by: `src/katopsis/ui/server.py`, `src/katopsis/cli.py`, `src/katopsis/onboarding.py`, `src/katopsis/diff_mode.py`, `src/katopsis/workspaces.py` (+1)
   - `src/katopsis/extractors/base.py` (imported by 5, imports 1, score 16.4) | imports: `src/katopsis/models.py` | used by: `src/katopsis/extractors/__init__.py`, `src/katopsis/extractors/python_ast.py`, `src/katopsis/schemas.py`, `src/katopsis/extractors/generic.py`, `src/katopsis/extractors/lexical.py`
@@ -179,8 +179,9 @@
   - Large/coupled file: `src/katopsis/renderer.py` (541 LOC, 6 in / 4 out)
 
 ## 6. Recent Git Context
-- **Working Tree Changes:** `M  README.md`, `M  src/katopsis/discovery.py`, `M  src/katopsis/slicer.py`, `M  tests/test_v060_features.py`
+- **Working Tree Changes:** `M  README.md`
 - **Recent Commits:**
+  - `ee27b0d` (2026-12-22) fix(focus): exclude agent/doc files from tier1 focus seeds and add local Qwen 3.5 9B benchmarks
   - `0281356` (2026-12-22) release: v0.7.3 - embed resolved binary path in 1-Click Auto-Setup rules
   - `bad433b` (2026-12-21) release: v0.7.2 - faster cold scans and PyPI badge refresh
   - `074b7a7` (2026-12-21) feat(ui): add --network-access for LAN/VPN/Tailscale access (closes #3)
@@ -188,5 +189,4 @@
   - `f84f794` (2026-12-21) docs: clarify benchmark task scope and surface FastAPI total tokens note
   - `e748857` (2026-12-21) docs: AI_CODEBASE_MAP.md uploaded for reference
   - `122665c` (2026-12-21) docs: new screenshots update
-  - `9d5c299` (2026-12-21) docs: compact benchmark table in README
-- **Churn Hotspots:** `pyproject.toml` (25), `README.md` (18), `src/katopsis/ui/static/index.html` (14), `docs/USER_GUIDE.md` (13), `src/katopsis/ui/server.py` (13), `src/katopsis/ui/static/app.js` (12), `src/katopsis/cli.py` (9), `src/katopsis/discovery.py` (8)
+- **Churn Hotspots:** `pyproject.toml` (25), `README.md` (19), `src/katopsis/ui/static/index.html` (14), `docs/USER_GUIDE.md` (13), `src/katopsis/ui/server.py` (13), `src/katopsis/ui/static/app.js` (12), `src/katopsis/cli.py` (9), `src/katopsis/discovery.py` (9)
