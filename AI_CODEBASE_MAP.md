@@ -2,7 +2,7 @@
 # Codebase Map: `katopsis`
 
 ## 1. Snapshot & Ground Rules
-- **Git:** branch `main` @ `b5fc1ae` (dirty (1 changes))
+- **Git:** branch `main` @ `631e502` (dirty (1 changes))
 - **Scale:** 79 files, 19,897 LOC | **Detail Tier:** `full` (budget: 10,000 tokens)
 - **Agent Usage:** Deterministic map from disk; answer structure, symbol, and dependency questions directly before opening files. Drill down on demand: `katopsis scan . --focus <term> --hops 2 --stdout` | `katopsis diff . --stdout`
 - **Human Instructions (Authoritative — Read First):** `AGENTS.md`, `CONTRIBUTING.md`, `README.md`
@@ -181,6 +181,7 @@
 ## 6. Recent Git Context
 - **Working Tree Changes:** `M  README.md`
 - **Recent Commits:**
+  - `631e502` (2026-12-22) docs(readme): label FastAPI local 32K trade-off as MIXED and clarify 1 run/task note
   - `b5fc1ae` (2026-12-22) docs(readme): debloat, add color-coded benchmark badges, and update post-fix 32K local Qwen 3.5 9B results
   - `ee27b0d` (2026-12-22) fix(focus): exclude agent/doc files from tier1 focus seeds and add local Qwen 3.5 9B benchmarks
   - `0281356` (2026-12-22) release: v0.7.3 - embed resolved binary path in 1-Click Auto-Setup rules
@@ -188,5 +189,4 @@
   - `074b7a7` (2026-12-21) feat(ui): add --network-access for LAN/VPN/Tailscale access (closes #3)
   - `947428a` (2026-12-21) ci: add PyPI Trusted Publishing and uvx/pip quick start
   - `f84f794` (2026-12-21) docs: clarify benchmark task scope and surface FastAPI total tokens note
-  - `e748857` (2026-12-21) docs: AI_CODEBASE_MAP.md uploaded for reference
-- **Churn Hotspots:** `pyproject.toml` (25), `README.md` (20), `src/katopsis/ui/static/index.html` (14), `docs/USER_GUIDE.md` (13), `src/katopsis/ui/server.py` (13), `src/katopsis/ui/static/app.js` (12), `src/katopsis/cli.py` (9), `src/katopsis/discovery.py` (9)
+- **Churn Hotspots:** `pyproject.toml` (25), `README.md` (21), `src/katopsis/ui/static/index.html` (14), `docs/USER_GUIDE.md` (13), `src/katopsis/ui/server.py` (13), `src/katopsis/ui/static/app.js` (12), `src/katopsis/cli.py` (9), `src/katopsis/discovery.py` (9)
