@@ -306,7 +306,15 @@ def _parse_composer_json(path: Path, frameworks: set[str], commands: dict[str, s
     if isinstance(scripts, dict):
         for k in ("test", "lint", "dev", "build"):
             if k in scripts:
-                commands.setdefault(f"composer {k}", str(scripts[k]))
+                val = scripts[k]
+                if isinstance(val, list):
+                    desc = " && ".join(
+                        item.strip() for item in val if isinstance(item, str) and item.strip()
+                    )
+                else:
+                    desc = str(val).strip()
+                if desc:
+                    commands.setdefault(f"composer {k}", desc)
 
 
 def _parse_pubspec_yaml(path: Path, frameworks: set[str], commands: dict[str, str]) -> None:

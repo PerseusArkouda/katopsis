@@ -160,12 +160,12 @@ def _pct_delta(baseline: float, candidate: float) -> float:
     return round(((candidate - baseline) / baseline) * 100.0, 2)
 
 
-def _stats(values: list[float]) -> dict[str, float]:
+def _stats(values: list[float], *, ndigits: int = 2) -> dict[str, float]:
     if not values:
         return {"mean": 0.0, "median": 0.0}
     return {
-        "mean": round(float(statistics.fmean(values)), 2),
-        "median": round(float(statistics.median(values)), 2),
+        "mean": round(float(statistics.fmean(values)), ndigits),
+        "median": round(float(statistics.median(values)), ndigits),
     }
 
 
@@ -235,7 +235,7 @@ def _aggregate_arm(
 
     effective_list = [float(max(0, t.input_tokens - t.cached_tokens) + t.output_tokens) for t in trials]
     eff_stats = _stats(effective_list)
-    score_stats = _stats([float(t.score) for t in trials])
+    score_stats = _stats([float(t.score) for t in trials], ndigits=4)
     eff_per_1k = (
         round(score_stats["mean"] / (eff_stats["mean"] / 1000.0), 4)
         if eff_stats["mean"] > 0
@@ -364,9 +364,10 @@ def _build_methodology(runner: str, use_focus: bool, isolate_cli_map: bool) -> d
         "arm_b_context_mode": "focus_slice" if use_focus else "full_map",
         "arm_b_map_role": "supplemental_orientation_not_sole_source_of_truth",
         "arm_b_prompt_wrapper": (
-            "Below is a freshly generated, deterministic Katopsis codebase map extracted directly from disk for this repository.\n"
-            "Answer directly from the map whenever it already contains the requested file paths, symbols, commands, routes, "
-            "or dependency edges; only use read-only tools if specific line-level implementation details are missing from the map.\n\n"
+            "Below is a deterministic Katopsis codebase map for this repository.\n"
+            "Treat it as a routing index, not a substitute for missing files: use it directly when it covers "
+            "the requested paths, symbols, commands, routes, or dependencies, and check the live repo with "
+            "read-only tools if anything needed is absent, looks stale, or requires line-level detail.\n\n"
             "<codebase_map>\n...\n</codebase_map>\n\n"
             "Task:\n<task_prompt>"
         ),
@@ -740,7 +741,7 @@ def render_report_markdown(report: dict[str, Any]) -> str:
             f"| {n_eff:.0f} -> {k_eff:.0f} ({delta_eff:+.1f}%) "
             f"| {nt['total_wall_ms']['mean']:.0f} -> {kt['total_wall_ms']['mean']:.0f} ({task['delta_wall_ms_pct']:+.1f}%) "
             f"| {nt['tool_calls']['mean']:.1f}/{n_turns:.1f} -> {kt['tool_calls']['mean']:.1f}/{k_turns:.1f} "
-            f"| {nt['score']['mean']:.2f} -> {kt['score']['mean']:.2f} "
+            f"| {nt['score']['mean']:.3f} -> {kt['score']['mean']:.3f} "
             f"| **{task['verdict']}** |"
         )
 
@@ -753,9 +754,9 @@ def render_report_markdown(report: dict[str, Any]) -> str:
                 f"- **Arm A (Naked Agent):** {methodology.get('arm_a_protocol', '')}",
                 (
                     f"- **Arm B (Katopsis Agent):** Context mode `{methodology.get('arm_b_context_mode', 'full_map')}`. "
-                    "The deterministic codebase map is provided for direct answering whenever it already contains the requested "
-                    "paths, symbols, commands, routes, or dependency edges (NOT as the sole source of truth); "
-                    "the agent uses read-only tools only when line-level implementation details are missing."
+                    "The deterministic codebase map is provided as a routing index (NOT a substitute for missing files); "
+                    "the agent uses it directly when sufficient and checks the live repo with read-only tools if anything "
+                    "needed is absent, looks stale, or requires line-level detail."
                 ),
                 f"- **Cost Accounting:** {methodology.get('cost_accounting', '')}",
                 (

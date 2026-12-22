@@ -77,9 +77,10 @@ def _generate_map(
 
 def _build_katopsis_prompt(task_prompt: str, map_md: str) -> str:
     return (
-        "Below is a freshly generated, deterministic Katopsis codebase map extracted directly from disk for this repository.\n"
-        "Answer directly from the map whenever it already contains the requested file paths, symbols, commands, routes, "
-        "or dependency edges; only use read-only tools if specific line-level implementation details are missing from the map.\n\n"
+        "Below is a deterministic Katopsis codebase map for this repository.\n"
+        "Treat it as a routing index, not a substitute for missing files: use it directly when it covers "
+        "the requested paths, symbols, commands, routes, or dependencies, and check the live repo with "
+        "read-only tools if anything needed is absent, looks stale, or requires line-level detail.\n\n"
         "<codebase_map>\n"
         f"{map_md}\n"
         "</codebase_map>\n\n"

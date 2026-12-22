@@ -2,6 +2,19 @@
 
 All notable changes to Katopsis are documented in this file.
 
+## [0.8.2] - 2026-12-22
+
+### Fixed
+- **`--format json` Default Output (`cli.py`):** `katopsis scan <repo> --format json` without explicit `-o/--output` now writes JSON directly to `stdout` instead of silently creating `AI_CODEBASE_MAP.md` inside the scanned repository. Explicit `--output <path>` still writes to that path.
+- **Route-Substring Hijack in `--focus` (`slicer.py`):** Restricted `tier1` in `find_focus_seeds()` to exact path, stem, symbol, or route-path matches, and combined filename/symbol substring matches with route substring matches in `tier2` so route URLs (e.g. in `routes/web.php`) no longer hide matching controllers and services.
+- **`composer.json` Array Script Formatting (`stack.py`):** Joined list-valued Composer scripts (e.g. Laravel `composer dev` / `composer test`) cleanly with `" && "` instead of printing Python list `repr()`.
+- **3-Decimal Score Precision (`scoring.py`):** Added `ndigits` parameter to `_stats()` (`ndigits=4` for `score_stats`) and formatted per-task scores with `:.3f` so values like `0.875` and `0.725` render accurately instead of banker-rounding to `0.880` / `0.720`.
+
+### Changed
+- **Default Focus Budget Cap & Omission Hint (`budget.py`, `engine.py`, `slicer.py`, `models.py`, `renderer.py`):** Added `DEFAULT_FOCUS_BUDGET_TOKENS = 4_500` when `--focus` is used without an explicit `--budget`, deterministic priority ranking and `max_files = max(15, effective_budget // 180)` capping (production seeds > production neighbors > non-prod seeds > non-prod neighbors), `focus_omitted_count` on `CodebaseMap`, and an explicit `+M more matches omitted; narrow --focus or pass --budget` notice. Explicit `--budget` overrides the default cap.
+- **Neutral Routing-Hint Arm B Prompt (`harness.py`, `runners.py`, `scoring.py`):** Reframed the benchmark Arm B prompt and methodology text as a routing index (not a substitute for missing files), instructing the agent to check the live repo with read-only tools when needed items are absent, look stale, or require line-level detail.
+- **GitHub Actions Resilience & Node 24 Upgrade (`ci.yml`, `release.yml`):** Switched `macos-latest` to `macos-15`, upgraded Node 20 actions to Node 24 majors (`actions/checkout@v7`, `actions/setup-python@v7`, `actions/upload-artifact@v7`, `actions/download-artifact@v8`, `softprops/action-gh-release@v3`), and added `workflow_dispatch` inputs (`macos_only`, `tag`) with fail-fast tag validation so a macOS-only retry can attach `katopsis-macos-arm64.tar.gz` to an existing release without re-running `verify`, Windows/Linux builds, `publish`, or `publish-pypi`.
+
 ## [0.8.1] - 2026-12-22
 
 ### Changed

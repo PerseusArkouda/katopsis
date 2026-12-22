@@ -5,6 +5,9 @@ from typing import Any
 
 from katopsis.discovery import is_auxiliary_path
 
+DEFAULT_BUDGET_TOKENS = 10_000
+DEFAULT_FOCUS_BUDGET_TOKENS = 4_500
+
 
 @dataclass(frozen=True)
 class BudgetPlan:

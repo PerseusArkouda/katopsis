@@ -4,7 +4,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from katopsis.budget import compute_budget_plan, count_effective_files
+from katopsis.budget import (
+    DEFAULT_BUDGET_TOKENS,
+    DEFAULT_FOCUS_BUDGET_TOKENS,
+    compute_budget_plan,
+    count_effective_files,
+)
 from katopsis.cache import (
     cache_entry_to_models,
     cache_entry_to_record,
@@ -35,7 +40,7 @@ from katopsis.stack import detect_stack
 @dataclass
 class ScanConfig:
     root: Path
-    budget_tokens: int = 10_000
+    budget_tokens: int | None = None
     max_file_size: int = 512_000
     extra_ignores: set[str] = field(default_factory=set)
     include_git: bool = True
@@ -136,9 +141,15 @@ def scan_codebase(config: ScanConfig) -> CodebaseMap:
         routes.extend(f.routes)
     routes.sort(key=lambda r: (r.file, r.line, r.method, r.path))
 
+    focus_query = config.focus.strip()
+    effective_budget = (
+        config.budget_tokens
+        if config.budget_tokens is not None
+        else (DEFAULT_FOCUS_BUDGET_TOKENS if focus_query else DEFAULT_BUDGET_TOKENS)
+    )
     total_files = len(file_records)
     total_loc = sum(f.loc for f in file_records)
-    plan = compute_budget_plan(count_effective_files(file_records), config.budget_tokens)
+    plan = compute_budget_plan(count_effective_files(file_records), effective_budget)
 
     cmap = CodebaseMap(
         repo_name=root.name,
@@ -160,8 +171,14 @@ def scan_codebase(config: ScanConfig) -> CodebaseMap:
         health=health,
         data_models=data_models,
     )
-    focus_query = config.focus.strip()
     if focus_query:
         seeds = find_focus_seeds(file_records, focus_query)
-        return slice_codebase_map(cmap, seeds, label=focus_query, hops=config.focus_hops)
+        max_focus_files = max(15, effective_budget // 180)
+        return slice_codebase_map(
+            cmap,
+            seeds,
+            label=focus_query,
+            hops=config.focus_hops,
+            max_files=max_focus_files,
+        )
     return cmap

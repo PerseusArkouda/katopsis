@@ -788,10 +788,10 @@ class AgyCliRunner(BaseRunner):
         ):
             prompt_arg = (
                 readonly_prefix
-                + "Read AI_CODEBASE_MAP.md in the workspace root first (it is a freshly generated, deterministic codebase map).\n"
-                "Answer directly from AI_CODEBASE_MAP.md whenever it already contains the requested file paths, symbols, "
-                "commands, routes, or dependency edges; only open other files with read_file or grep_search if specific "
-                "line-level implementation details are missing.\n\n"
+                + "Read AI_CODEBASE_MAP.md in the workspace root as a deterministic routing index (not a substitute for missing files).\n"
+                "Answer directly from AI_CODEBASE_MAP.md when it already covers the requested file paths, symbols, "
+                "commands, routes, or dependency edges; check the live repo with read_file or grep_search if anything "
+                "needed is absent, looks stale, or requires line-level detail.\n\n"
                 f"Task:\n{task.prompt}"
             )
         cmd = [

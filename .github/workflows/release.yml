@@ -5,16 +5,28 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      macos_only:
+        description: "Build and attach only the macOS arm64 binary to an existing release tag"
+        required: false
+        type: boolean
+        default: false
+      tag:
+        description: "Existing release tag to attach the macOS binary to (e.g. v0.8.2)"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: write
 
 jobs:
   verify:
+    if: ${{ !inputs.macos_only }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
@@ -23,6 +35,7 @@ jobs:
 
   build-binaries:
     needs: verify
+    if: ${{ !inputs.macos_only && needs.verify.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -37,8 +50,8 @@ jobs:
             archive: tar.gz
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install package and build dependencies
@@ -64,18 +77,29 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
           Compress-Archive -Path "dist/katopsis.exe" -DestinationPath "release/${{ matrix.artifact }}.zip" -Force
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: release/*
 
   build-macos-binary:
     needs: verify
-    continue-on-error: true
-    runs-on: macos-latest
+    if: ${{ !cancelled() && (inputs.macos_only || needs.verify.result == 'success') }}
+    continue-on-error: ${{ !inputs.macos_only }}
+    runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Validate release tag for macOS-only run
+        if: github.event_name == 'workflow_dispatch' && inputs.macos_only
+        shell: bash
+        run: |
+          if [ -z "${{ inputs.tag }}" ]; then
+            echo "Error: 'tag' input is required when macos_only is true (e.g. v0.8.2)." >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ (inputs.macos_only && inputs.tag != '') && inputs.tag || github.ref }}
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install package and build dependencies
@@ -94,33 +118,40 @@ jobs:
         run: |
           mkdir -p release
           tar -C dist -czf "release/katopsis-macos-arm64.tar.gz" "katopsis"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: katopsis-macos-arm64
           path: release/*
+      - name: Attach macOS archive to existing release
+        if: github.event_name == 'workflow_dispatch' && inputs.macos_only && inputs.tag != ''
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.tag }}
+          files: release/katopsis-macos-arm64.tar.gz
 
   build-python-dist:
     needs: verify
+    if: ${{ !inputs.macos_only && needs.verify.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install build
       - run: python -m build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: python-dist
           path: dist/*
 
   publish:
     needs: [build-binaries, build-macos-binary, build-python-dist]
-    if: always() && needs.build-binaries.result == 'success' && needs.build-python-dist.result == 'success'
+    if: always() && !inputs.macos_only && needs.build-binaries.result == 'success' && needs.build-python-dist.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: all-artifacts
           merge-multiple: true
@@ -143,7 +174,7 @@ jobs:
           '
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           body_path: release_notes.md
           generate_release_notes: true
@@ -151,12 +182,12 @@ jobs:
 
   publish-pypi:
     needs: [build-python-dist]
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    if: ${{ !inputs.macos_only && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: python-dist
           path: dist/

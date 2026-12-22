@@ -90,12 +90,13 @@ When you select a non-English language (or run `katopsis scan . --lang el` from 
 
 ## Command Line Quick Reference
 
-Run `katopsis help` (or `katopsis help <command>`, e.g., `katopsis help scan`) at any time to see all available commands and examples:
+Run `katopsis help` (or `katopsis help <command>`, e.g., `katopsis help scan`) at any time to see all available commands and examples. `--focus` defaults to a `4,500`-token cap with exact-first matching so route-path substrings do not hide matching controllers/services (pass `--budget` to expand), and `--format json` prints to `stdout` unless `--output` is given.
 
 ```bash
 katopsis init .                 # 1-step setup: map + Git hook + agent rule
 katopsis scan .                # Generate AI_CODEBASE_MAP.md
-katopsis scan . --focus auth   # Slice map to one subsystem + neighbors
+katopsis scan . --focus auth   # Slice map to one subsystem (default 4,500-token cap; override with --budget)
+katopsis scan . --format json  # Print JSON to stdout unless -o/--output is specified
 katopsis diff . --base main    # PR/diff map with upstream blast radius
 katopsis scan . --workspaces   # Root index + per-workspace micro-maps
 katopsis scan . --lang el      # Include AI response language directive
@@ -130,7 +131,7 @@ You never have to remember to open the UI or re-scan manually. Because scans are
   ```yaml
   repos:
     - repo: https://github.com/PerseusArkouda/katopsis
-      rev: v0.8.1
+      rev: v0.8.2
       hooks:
         - id: katopsis-scan   # or katopsis-check
   ```

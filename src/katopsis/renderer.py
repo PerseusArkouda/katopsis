@@ -261,10 +261,17 @@ def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
         f"**Detail Tier:** `{plan.detail_tier}` (budget: {plan.budget_tokens:,} tokens)"
     )
     if cmap.focus_query:
-        snap_lines.append(
-            f"- **Focus Slice:** `{cmap.focus_query}` "
-            f"({len(cmap.focus_matched)} matched seed files + neighborhood -> {cmap.total_files} files)"
-        )
+        if cmap.focus_omitted_count > 0:
+            snap_lines.append(
+                f"- **Focus Slice:** `{cmap.focus_query}` "
+                f"({len(cmap.focus_matched)} matched seed files + neighborhood -> {cmap.total_files} shown, "
+                f"+{cmap.focus_omitted_count} more matches omitted; narrow --focus or pass --budget)"
+            )
+        else:
+            snap_lines.append(
+                f"- **Focus Slice:** `{cmap.focus_query}` "
+                f"({len(cmap.focus_matched)} matched seed files + neighborhood -> {cmap.total_files} files)"
+            )
     snap_lines.append(
         "- **Agent Usage:** Optional deterministic routing index from disk; read once when orienting on structure or "
         "dependencies, and skip for known-file edits. Slice on demand: `katopsis scan . --focus <term> --hops 2 --stdout` | `katopsis diff . --stdout`"
@@ -404,8 +411,9 @@ def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
                     )
             api_lines.append(f"  - **`{f.rel_path}`** ({f.loc} LOC): {sig_list}{extra}{older_note}")
         if len(ranked_files) > len(shown_files):
+            hint = "; narrow --focus or pass --budget" if cmap.focus_query else ""
             api_lines.append(
-                f"  - *(+{len(ranked_files) - len(shown_files)} lower-centrality modules omitted by budget)*"
+                f"  - *(+{len(ranked_files) - len(shown_files)} lower-centrality modules omitted by budget{hint})*"
             )
     sections.append("\n".join(api_lines))
 

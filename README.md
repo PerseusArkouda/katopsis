@@ -113,7 +113,8 @@ katopsis ui --network-access    # Serve on LAN / Tailscale (0.0.0.0, headless)
 
 katopsis init .                 # Generate map, install pre-commit hook, add agent rule
 katopsis scan .                 # Generate AI_CODEBASE_MAP.md
-katopsis scan . --focus auth --hops 1
+katopsis scan . --focus auth --hops 1   # Default 4,500-token cap (override with --budget)
+katopsis scan . --format json            # Prints JSON to stdout unless -o/--output is given
 katopsis scan . --workspaces    # Monorepo root index + per-workspace maps
 katopsis scan . --budget 6000 --lang el
 katopsis diff . --base main     # Changed files + upstream blast radius
@@ -123,7 +124,7 @@ katopsis hook install .         # Auto-update map before every commit (status / 
 katopsis update                 # Opt-in release check (--apply to upgrade)
 ```
 
-See the **[User Guide](docs/USER_GUIDE.md)** for a full walkthrough, or run `katopsis help <command>`.
+See the **[User Guide](docs/USER_GUIDE.md)** for a full walkthrough, or run `katopsis help <command>`. Focus slices default to `4,500` tokens with exact-first symbol/file/route matching (override with `--budget`), and `--format json` prints to `stdout` unless `--output` is passed.
 
 ### Keep It Fresh Automatically
 
@@ -133,7 +134,7 @@ See the **[User Guide](docs/USER_GUIDE.md)** for a full walkthrough, or run `kat
   ```yaml
   repos:
     - repo: https://github.com/PerseusArkouda/katopsis
-      rev: v0.8.1
+      rev: v0.8.2
       hooks:
         - id: katopsis-scan   # or katopsis-check
   ```

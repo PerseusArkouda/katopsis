@@ -124,6 +124,7 @@ class CodebaseMap:
     health: HealthReport = field(default_factory=HealthReport)
     focus_query: str = ""
     focus_matched: list[str] = field(default_factory=list)
+    focus_omitted_count: int = 0
     data_models: list[DataModelInfo] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:

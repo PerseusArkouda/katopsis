@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from katopsis import __version__
-from katopsis.budget import estimate_tokens
+from katopsis.budget import DEFAULT_BUDGET_TOKENS, estimate_tokens
 from katopsis.engine import ScanConfig, scan_codebase
 from katopsis.renderer import render_json, render_markdown
 
@@ -16,8 +16,8 @@ def _add_common_scan_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--budget",
         type=int,
-        default=10_000,
-        help="Target token budget for adaptive compression (default: 10000)",
+        default=None,
+        help="Target token budget for adaptive compression (default: 10000, or 4500 with --focus)",
     )
     parser.add_argument(
         "--ignore",
@@ -60,7 +60,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
         res = scan_workspaces(
             root,
-            budget_tokens=args.budget,
+            budget_tokens=args.budget if args.budget is not None else DEFAULT_BUDGET_TOKENS,
             include_git=not args.no_git,
             lang=args.lang,
             extra_ignores=set(args.ignore),
@@ -90,11 +90,11 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     cmap = scan_codebase(config)
     content = render_json(cmap) if args.format == "json" else render_markdown(cmap)
 
-    if args.stdout:
+    if args.stdout or (args.format == "json" and not args.output):
         sys.stdout.write(content)
         return 0
 
-    out_path = Path(args.output)
+    out_path = Path(args.output or "AI_CODEBASE_MAP.md")
     if not out_path.is_absolute():
         out_path = root / out_path
     out_path.write_text(content, encoding="utf-8", newline="\n")
@@ -340,7 +340,7 @@ def _cmd_init(args: argparse.Namespace) -> int:
     try:
         res = init_project(
             root,
-            budget_tokens=args.budget,
+            budget_tokens=args.budget if args.budget is not None else DEFAULT_BUDGET_TOKENS,
             lang=args.lang,
             include_git=not args.no_git,
             extra_ignores=set(args.ignore),
@@ -445,7 +445,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     scan_p = sub.add_parser("scan", help="Scan a codebase and generate AI_CODEBASE_MAP.md")
     _add_common_scan_args(scan_p)
-    scan_p.add_argument("-o", "--output", default="AI_CODEBASE_MAP.md", help="Output file path")
+    scan_p.add_argument(
+        "-o",
+        "--output",
+        default="",
+        help="Output file path (default: AI_CODEBASE_MAP.md for md, stdout for json)",
+    )
     scan_p.add_argument("--format", choices=("md", "json"), default="md", help="Output format")
     scan_p.add_argument("--stdout", action="store_true", help="Print output to stdout instead of writing a file")
     scan_p.add_argument(

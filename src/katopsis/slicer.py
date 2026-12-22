@@ -85,21 +85,26 @@ def find_focus_seeds(files: list[FileRecord], query: str) -> list[str]:
             if f.rel_path.lower() == term
             or _stem(f.rel_path) == term
             or any(s.name.lower() == term for s in f.symbols)
-            or any(term in r.path.lower() for r in f.routes)
+            or any(r.path.lower() == term for r in f.routes)
         ]
         if tier1:
             matched.update(tier1)
             continue
 
-        tier2 = [
+        tier2_files = [
             f.rel_path
             for f in prod_files
             if term in f.rel_path.lower()
             or any(term in s.name.lower() for s in f.symbols)
-            or any(term in f"{r.method} {r.path} {r.handler}".lower() for r in f.routes)
         ]
-        if tier2:
-            matched.update(tier2)
+        tier2_routes = [
+            f.rel_path
+            for f in prod_files
+            if any(term in f"{r.method} {r.path} {r.handler}".lower() for r in f.routes)
+        ]
+        if tier2_files or tier2_routes:
+            matched.update(tier2_files)
+            matched.update(tier2_routes)
             continue
 
         tier3 = [
@@ -129,10 +134,40 @@ def slice_codebase_map(
     *,
     label: str,
     hops: int = 1,
+    max_files: int | None = None,
 ) -> CodebaseMap:
     """Slice a CodebaseMap deterministically to seed files plus their N-hop neighborhood."""
     seed_set = sorted(set(seeds))
-    _, _, included = expand_neighborhood(set(seed_set), cmap.dependency_edges, hops=hops)
+    seed_lookup = set(seed_set)
+    _, _, included = expand_neighborhood(seed_lookup, cmap.dependency_edges, hops=hops)
+
+    focus_omitted_count = 0
+    if max_files is not None and len(included) > max_files:
+        by_path = {f.rel_path: f for f in cmap.files}
+
+        def _rank_key(rel: str) -> tuple[int, float, int, str]:
+            rec = by_path[rel]
+            is_prod = (
+                not rec.is_test
+                and not rec.is_config
+                and not is_auxiliary_path(rel)
+                and posixpath.splitext(rel.lower())[1] not in DOC_EXTENSIONS
+            )
+            is_seed = rel in seed_lookup
+            if is_seed and is_prod:
+                tier = 0
+            elif not is_seed and is_prod:
+                tier = 1
+            elif is_seed:
+                tier = 2
+            else:
+                tier = 3
+            return (tier, -rec.centrality, -rec.in_degree, rel)
+
+        ranked_included = sorted(included, key=_rank_key)
+        kept = set(ranked_included[:max_files])
+        focus_omitted_count = len(included) - len(kept)
+        included = kept
 
     sliced_files = [f for f in cmap.files if f.rel_path in included]
     sliced_edges = [
@@ -186,5 +221,6 @@ def slice_codebase_map(
         health=health,
         focus_query=label,
         focus_matched=seed_set,
+        focus_omitted_count=focus_omitted_count,
         data_models=sliced_models,
     )
