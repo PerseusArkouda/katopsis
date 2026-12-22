@@ -164,6 +164,22 @@ def test_onboarding_init_and_idempotency(tmp_path: Path, monkeypatch) -> None:
     assert (non_git / "AI_CODEBASE_MAP.md").is_file()
     assert (non_git / "AGENTS.md").is_file()
 
+    # 5. Explicit/portable binary path is embedded in AGENTS.md rules
+    portable = tmp_path / "portable"
+    portable.mkdir()
+    (portable / "main.py").write_text("x = 1\n", encoding="utf-8")
+    exe_path = "C:/Users/Demo/Desktop/katopsis.exe"
+    init_project(
+        portable,
+        executable=exe_path,
+        include_git=False,
+        install_hook=False,
+        use_cache=False,
+    )
+    portable_agents = (portable / "AGENTS.md").read_text(encoding="utf-8")
+    assert f"`{exe_path} scan .`" in portable_agents
+    assert f"`{exe_path} scan . --focus <term> --hops 2 --stdout`" in portable_agents
+
 
 def test_ui_hook_and_init_endpoints_security_and_flow(tmp_path: Path) -> None:
     proj = tmp_path / "proj"

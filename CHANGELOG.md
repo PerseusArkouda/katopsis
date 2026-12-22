@@ -2,6 +2,11 @@
 
 All notable changes to Katopsis are documented in this file.
 
+## [0.7.3] - 2026-12-22
+
+### Fixed
+- **Embed Resolved Binary Path in `1-Click Auto-Setup` (`katopsis init`):** `init_project()` now passes `executable or resolve_katopsis_executable()` into `ensure_agent_instruction()`, so AI agents immediately get the exact local binary path (for example, a standalone `katopsis.exe` on Desktop or inside a virtualenv) in `AGENTS.md` / `CLAUDE.md` even when `katopsis` is not on `PATH`.
+
 ## [0.7.2] - 2026-12-21
 
 ### Performance

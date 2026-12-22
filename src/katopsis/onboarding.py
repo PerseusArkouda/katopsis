@@ -5,7 +5,7 @@ from typing import Any
 
 from katopsis.budget import estimate_tokens
 from katopsis.engine import ScanConfig, scan_codebase
-from katopsis.hooks import install_pre_commit_hook
+from katopsis.hooks import install_pre_commit_hook, resolve_katopsis_executable
 from katopsis.renderer import render_markdown
 
 AGENT_INSTRUCTION_CANDIDATES: tuple[str, ...] = (
@@ -132,7 +132,8 @@ def init_project(
     rule_status = "skipped"
     rule_file = ""
     if add_agent_rule:
-        rp, rs = ensure_agent_instruction(resolved)
+        resolved_cmd = executable or resolve_katopsis_executable()
+        rp, rs = ensure_agent_instruction(resolved, command=resolved_cmd)
         rule_status = rs
         try:
             rule_file = rp.relative_to(resolved).as_posix()
