@@ -119,6 +119,30 @@ def test_tiered_focus_precision_and_full_map_dep_edges(tmp_path: Path) -> None:
     assert "`pkg/runner.py`" in full_md
 
 
+def test_focus_prefers_source_over_docs_and_agent_dirs(tmp_path: Path) -> None:
+    (tmp_path / "pkg" / "dependencies").mkdir(parents=True)
+    (tmp_path / "pkg" / "dependencies" / "utils.py").write_text(
+        "def solve_dependencies() -> None:\n    pass\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "pkg" / ".agents" / "references").mkdir(parents=True)
+    (tmp_path / "pkg" / ".agents" / "references" / "dependencies.md").write_text(
+        "# Dependencies\nReference doc.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "README.md").write_text(
+        "# Repo\n\n## Dependencies\nDetails.\n",
+        encoding="utf-8",
+    )
+    cmap = scan_codebase(ScanConfig(root=tmp_path, include_git=False, use_cache=False))
+
+    # Source package files must win over .agents/ markdown docs and README headings
+    assert find_focus_seeds(cmap.files, "dependencies") == ["pkg/dependencies/utils.py"]
+    # Docs remain reachable when no source file matches (tier4 fallback)
+    assert find_focus_seeds(cmap.files, "nonexistent_ref_xyz") == []
+    assert "README.md" in find_focus_seeds(cmap.files, "readme")
+
+
 def test_cli_scan_focus(tmp_path: Path, capsys) -> None:
     _create_layered_repo(tmp_path)
     rc = cli.main(["scan", str(tmp_path), "--no-git", "--no-cache", "--focus", "invoice", "--stdout"])

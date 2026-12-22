@@ -22,7 +22,7 @@ Katopsis scans any repository (**Python, TypeScript/JS, PHP/Laravel, Flutter/Dar
 
 ### Verified Paired A/B Benchmark Results
 
-All 5 runs below scored **NET POSITIVE** on read-only codebase-comprehension tasks (**onboarding, blast-radius impact, end-to-end route/dependency tracing, and symbol localization**, not code edits) using **cold scans** (cache off), **isolated Arm A** (naked agent cannot read `AI_CODEBASE_MAP.md`), and **100% of map prep time and map tokens billed to Arm B**:
+All 8 runs below scored **NET POSITIVE** on read-only codebase-comprehension tasks (**onboarding, blast-radius impact, end-to-end route/dependency tracing, and symbol localization**, not code edits) using **cold scans** (cache off), **isolated Arm A** (naked agent cannot read `AI_CODEBASE_MAP.md`), and **100% of map prep time and map tokens billed to Arm B**:
 
 | Repository | Runner & Mode | Uncached | Wall Time | Tools | Score (A→B) |
 | :--- | :--- | ---: | ---: | ---: | ---: |
@@ -30,7 +30,10 @@ All 5 runs below scored **NET POSITIVE** on read-only codebase-comprehension tas
 | **2,418 files / 263K LOC** | `codex-cli` · Focus\* | **-11.6%** | **-61.4%** | **-100%** | `0.73→0.98` |
 | **FastAPI (3,055 files)** | `gemini-3.1-flash-lite` · Full | **-46.8%** | **-51.7%** | **-82.1%** | `0.45→0.91` |
 | **FastAPI (3,055 files)** | `gemini-3.1-flash-lite` · Focus | **-62.8%** | **-68.9%** | **-100%** | `0.45→0.91` |
+| **FastAPI (3,055 files)** | `qwen3.5-9b` (local) · Focus\*† | **-43.9%** | `+71.8%` | **-46.2%** | `0.00→0.45` |
 | **Katopsis (76 files)** | `codex-cli` · Full | **-0.3%** | **-45.9%** | **-85.7%** | `0.73→0.84` |
+| **Katopsis (79 files)** | `qwen3.5-9b` (local) · Full‡ | **-75.9%** | **-67.4%** | **-89.6%** | `0.11→0.41` |
+| **Katopsis (79 files)** | `qwen3.5-9b` (local) · Focus‡ | **-84.2%** | **-51.3%** | **-94.0%** | `0.00→0.59` |
 
 On FastAPI (3,055 files), Full Map increased total tokens **`+39.0%`** (while cutting uncached tokens `-46.8%` and doubling score `0.45→0.91`), whereas `--focus` cut total tokens **`-60.4%`** and uncached tokens `-62.8%` at the same `0.91` score.
 
@@ -41,11 +44,16 @@ On FastAPI (3,055 files), Full Map increased total tokens **`+39.0%`** (while cu
 - **2,418 files / 263K LOC (`codex-cli`, Focus\*, 3 runs/task):** Total tokens **-74.7%**, pass rate `41.7% -> 100.0%`, SHA-256 `a75f509b901d`.
 - **FastAPI, 3,055 files (`gemini-3.1-flash-lite`, Full Map, 1 run/task):** Total tokens `+39.0%`, uncached **-46.8%**, SHA-256 `1699adf7a00b`.
 - **FastAPI, 3,055 files (`gemini-3.1-flash-lite`, Focus, 1 run/task):** Total tokens **-60.4%**, uncached **-62.8%**, SHA-256 `23c5e832045e`.
+- **FastAPI, 3,055 files (`qwen/qwen3.5-9b` Q4_K_M local, Focus\*, 32K ctx, 1 run/task):** Total tokens **-43.9%** (median `116,266 -> 10,190`), wall time median `40.3s -> 31.3s`, pass rate `0.0% -> 50.0%`, SHA-256 `c816dcfb8689`. One task (`trace_route_registration_to_openapi`) looped 33 tool calls in Arm B (`203s`, skewing mean wall time). An earlier 4K-budget run on an 8K context window scored **NET NEGATIVE** (`0.20 -> 0.10`, SHA-256 `f9673c90115e`).
 - **Katopsis, 76 files (`codex-cli`, Full Map, 1 run/task):** Total tokens **-46.1%**, pass rate `50.0% -> 75.0%`, SHA-256 `682170e6c140`.
+- **Katopsis, 79 files (`qwen/qwen3.5-9b` Q4_K_M local, Full Map, 8K ctx, 1 run/task):** Total tokens **-75.9%**, pass rate `0.0% -> 25.0%`, SHA-256 `cf8799e4a381`.
+- **Katopsis, 79 files (`qwen/qwen3.5-9b` Q4_K_M local, Focus, 8K ctx, 1 run/task):** Total tokens **-84.2%**, pass rate `0.0% -> 25.0%`, SHA-256 `c5250866d00d`.
 
 </details>
 
-*\*In the 263K-LOC runs, `auto_onboarding` had no focus query and ran pure Full Map.*
+*\*In the 263K-LOC and local FastAPI runs, `auto_onboarding` / `onboarding_fastapi_core` had no focus query and ran pure Full Map.*
+*†Run prior to the focus-seed fix excluding `.agents`/doc files from `tier1` matches.*
+*‡Run with an 8,192-token context limit on the local LM Studio server; 1 Arm B task (`trace_ui_scan_to_pipeline`) hit `exceed_context_size_error` after tool calls.*
 
 > **Honest caveat:** Outcomes depend heavily on both the underlying model and the agent harness. Stronger frontier models and capable tool-using agents tend to gain much more than smaller local models. Measure net impact (including negative cases) on **your own** repository via the built-in **A/B Benchmark** UI tab or **[`benchmarks/README.md`](benchmarks/README.md)** (`--anonymize` supported for private/enterprise repos).
 

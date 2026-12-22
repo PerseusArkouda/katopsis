@@ -4,7 +4,7 @@ import posixpath
 from collections import Counter, deque
 
 from katopsis.budget import compute_budget_plan, count_effective_files
-from katopsis.discovery import is_auxiliary_path
+from katopsis.discovery import DOC_EXTENSIONS, is_auxiliary_path
 from katopsis.graph import _layer_key
 from katopsis.health import analyze_health
 from katopsis.models import CodebaseMap, FileRecord
@@ -70,7 +70,11 @@ def find_focus_seeds(files: list[FileRecord], query: str) -> list[str]:
         return posixpath.splitext(posixpath.basename(rel.lower()))[0]
 
     prod_files = [
-        f for f in files if not f.is_test and not is_auxiliary_path(f.rel_path)
+        f
+        for f in files
+        if not f.is_test
+        and not is_auxiliary_path(f.rel_path)
+        and posixpath.splitext(f.rel_path.lower())[1] not in DOC_EXTENSIONS
     ]
     matched: set[str] = set()
 

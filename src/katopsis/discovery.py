@@ -253,7 +253,8 @@ def _is_minified(name: str) -> bool:
     return name.lower().endswith((".min.js", ".min.css", ".bundle.js", ".map"))
 
 
-_DOC_EXTENSIONS: frozenset[str] = frozenset({".md", ".mdx", ".rst", ".txt", ".adoc"})
+DOC_EXTENSIONS: frozenset[str] = frozenset({".md", ".mdx", ".rst", ".txt", ".adoc"})
+_DOC_EXTENSIONS = DOC_EXTENSIONS
 
 AUXILIARY_DIRS: frozenset[str] = frozenset(
     {
@@ -273,6 +274,11 @@ AUXILIARY_DIRS: frozenset[str] = frozenset(
         "benchmark",
         "proof",
         "proofs",
+        ".agents",
+        ".agent",
+        ".claude",
+        ".cursor",
+        ".codex",
     }
 )
 
