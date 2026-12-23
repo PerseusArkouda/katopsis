@@ -82,7 +82,7 @@ Run `katopsis ui` to inspect maps, tune token budgets, switch languages, copy ag
 - **Adaptive Token Budget:** Scales detail (`full`, `balanced`, `hierarchical`), filters auxiliary docs/examples/tests, and collapses versioned siblings so core code stays visible.
 - **Stack, Route & Graph Aware:** Detects frameworks, workspaces, commands, HTTP routes, data models/schemas, and dependency hubs with direct `imports:` / `used by:` edges.
 - **Focus Slicing & Agent Playbook:** `--focus` ranks exact source matches ahead of docs; `katopsis init` adds concise agent rules for on-demand `--focus`, `diff`, `check`, and `scan`.
-- **Built-In A/B Benchmarks & i18n:** Optional CLI/UI harness with `--stale-ref`, optional `$/1M` pricing (`cost` / tokens per passed task), runner metadata (`resolved_model`, `--effort`, `cli_version`), and `--anonymize`, plus English/Greek UI and drop-in JSON translations (`--lang`).
+- **Built-In A/B Benchmarks & i18n:** Optional CLI/UI harness with `--stale-ref`, optional `$/1M` pricing (`cost` / tokens per passed task), runner metadata (`resolved_model`, `--effort`, `cli_version`), and `--anonymize`, plus English/Greek/French UI and drop-in JSON translations (`--lang`).
 - **Respects Existing Rules:** Never modifies `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`; indexes root and nested rule files (`AGENTS.override.md`, `.github/copilot-instructions.md`) and warns when a Codex root-to-dir chain exceeds 32 KiB.
 
 ---
@@ -142,7 +142,7 @@ See the **[User Guide](docs/USER_GUIDE.md)** for a full walkthrough, or run `kat
 
 ### Drop-In Translations
 
-Built-in: **English (`en`)** and **Greek (`el`)**. Open **Guide & Help** in the UI to download `en.json`, translate values (updating `_meta.code`, `_meta.name`, `_meta.ai_language_name`), and paste into the **Language Editor** (**Save & Apply**). Selecting a non-English language adds an `AI Response Language` directive to `AI_CODEBASE_MAP.md`.
+Built-in: **English (`en`)**, **Greek (`el`)**, and **French (`fr`)**. Open **Guide & Help** in the UI to download `en.json`, translate values (updating `_meta.code`, `_meta.name`, `_meta.ai_language_name`), and paste into the **Language Editor** (**Save & Apply**). Selecting a non-English language adds an `AI Response Language` directive to `AI_CODEBASE_MAP.md`.
 
 ---
 

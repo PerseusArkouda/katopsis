@@ -61,14 +61,14 @@ You have three quick actions in the top-right bar:
 
 ## Language & AI Response Directive
 
-Use the **Language selector** in the top-right utility area to switch the interface language (ships with **English** and **Ελληνικά** built in).
+Use the **Language selector** in the top-right utility area to switch the interface language (ships with **English**, **Ελληνικά**, and **Français** built in).
 
 When you select a non-English language (or run `katopsis scan . --lang el` from the CLI), Katopsis automatically adds an **AI Response Language** directive to Section 1 of `AI_CODEBASE_MAP.md`, so AI assistants reply in your language while keeping code identifiers, file paths, and commands verbatim.
 
 ### Adding Your Own Language (Drop-In Translations)
 1. Open the **Guide & Help** tab and click **Download `en.json` Template**.
 2. Ask your AI assistant to translate the text values (keep the JSON keys unchanged and update `_meta.code`, `_meta.name`, and `_meta.ai_language_name`).
-3. Paste the translated JSON into the in-app **Language Editor** and click **Save & Apply** (or drop the file, e.g. `de.json`, `es.json`, `fr.json`, into `katopsis_data/locales/` or `locales/` next to `katopsis.exe`).
+3. Paste the translated JSON into the in-app **Language Editor** and click **Save & Apply** (or drop the file, e.g. `de.json`, `es.json`, `ja.json`, into `katopsis_data/locales/` or `locales/` next to `katopsis.exe`).
 4. Your language appears immediately in the selector, with English fallback for any missing keys.
 
 ---

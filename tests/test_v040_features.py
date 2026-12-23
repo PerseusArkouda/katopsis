@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from katopsis.cli import main
 from katopsis.engine import ScanConfig, scan_codebase
-from katopsis.i18n import load_locales, resolve_ai_language
+from katopsis.i18n import get_builtin_locales_dir, load_locales, resolve_ai_language
 from katopsis.renderer import render_markdown
 from katopsis.ui import server
 
@@ -31,11 +31,42 @@ def test_dropin_locale_discovery_and_english_fallback(tmp_path: Path) -> None:
     locales = load_locales(user_dirs=[user_dir])
     assert "en" in locales
     assert "el" in locales
+    assert "fr" in locales
     assert "de" in locales
     assert locales["de"]["btn_scan"] == "Projekt scannen"
     assert locales["de"]["btn_browse"] == locales["en"]["btn_browse"]
+    assert resolve_ai_language("fr", locales) == "French (fr)"
     assert resolve_ai_language("de", locales) == "German (de)"
     assert resolve_ai_language("en", locales) == ""
+
+
+def test_builtin_locales_key_and_placeholder_parity() -> None:
+    builtin_dir = get_builtin_locales_dir()
+    raw_packs: dict[str, dict[str, object]] = {}
+    for path in sorted(builtin_dir.glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert isinstance(data, dict)
+        meta = data.get("_meta")
+        assert isinstance(meta, dict)
+        assert meta.get("code") == path.stem
+        assert isinstance(meta.get("name"), str) and meta["name"].strip()
+        assert isinstance(meta.get("ai_language_name"), str) and meta["ai_language_name"].strip()
+        raw_packs[path.stem] = data
+
+    assert {"en", "el", "fr"}.issubset(raw_packs)
+    en_pack = raw_packs["en"]
+    en_keys = {k for k in en_pack if k != "_meta"}
+    placeholder_re = re.compile(r"\{[a-z_]+\}")
+
+    for code, pack in raw_packs.items():
+        pack_keys = {k for k in pack if k != "_meta"}
+        assert pack_keys == en_keys, f"Locale '{code}' key mismatch with en.json"
+        for key in en_keys:
+            val = pack[key]
+            assert isinstance(val, str) and val.strip(), f"Empty value for {code}.{key}"
+            en_ph = set(placeholder_re.findall(str(en_pack[key])))
+            val_ph = set(placeholder_re.findall(val))
+            assert val_ph == en_ph, f"Placeholder mismatch for {code}.{key}: {val_ph} != {en_ph}"
 
 
 def test_ai_response_language_rendered_in_markdown_and_cli(tmp_path: Path) -> None:
@@ -48,6 +79,10 @@ def test_ai_response_language_rendered_in_markdown_and_cli(tmp_path: Path) -> No
     cmap_el = scan_codebase(ScanConfig(root=tmp_path, include_git=False, lang="el"))
     md_el = render_markdown(cmap_el)
     assert "**AI Response Language:** Greek (`el`)" in md_el
+
+    cmap_fr = scan_codebase(ScanConfig(root=tmp_path, include_git=False, lang="fr"))
+    md_fr = render_markdown(cmap_fr)
+    assert "**AI Response Language:** French (`fr`)" in md_fr
 
     assert main(["scan", str(tmp_path), "--no-git", "--lang", "el"]) == 0
     saved = (tmp_path / "AI_CODEBASE_MAP.md").read_text(encoding="utf-8")
@@ -79,6 +114,7 @@ def test_ui_locales_endpoint_requires_token_and_returns_packs(tmp_path: Path) ->
         assert payload["ok"] is True
         assert "en" in payload["locales"]
         assert "el" in payload["locales"]
+        assert "fr" in payload["locales"]
     finally:
         srv.shutdown()
         srv.server_close()
