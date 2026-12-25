@@ -27,10 +27,12 @@ from katopsis.benchmark.task_gen import generate_auto_tasks
 from katopsis.budget import estimate_tokens
 from katopsis.engine import ScanConfig, scan_codebase
 from katopsis.hooks import (
-    get_hook_status,
-    install_pre_commit_hook,
+    MOVE_HOOKS,
+    SUPPORTED_HOOKS,
+    get_hooks_status,
+    install_hooks,
     resolve_katopsis_executable,
-    uninstall_pre_commit_hook,
+    uninstall_hooks,
 )
 from katopsis.i18n import get_primary_user_locales_dir, load_locales, save_user_locale
 from katopsis.onboarding import format_agent_rules, init_project
@@ -330,10 +332,24 @@ def _make_handler(
 
     def _safe_hook_status(target_dir: Path) -> dict[str, Any]:
         try:
-            hook_path, installed = get_hook_status(target_dir)
-            return {"is_git_repo": True, "installed": installed, "hook_path": str(hook_path)}
+            st = get_hooks_status(target_dir)
+            return {
+                "is_git_repo": True,
+                "installed": st["pre_commit"],
+                "hook_path": st["hooks"]["pre-commit"]["path"],
+                "refresh_on_move": st["refresh_on_move"],
+                "hooks": st["hooks"],
+                "map_tracked": st["map_tracked"],
+            }
         except RuntimeError:
-            return {"is_git_repo": False, "installed": False, "hook_path": ""}
+            return {
+                "is_git_repo": False,
+                "installed": False,
+                "hook_path": "",
+                "refresh_on_move": False,
+                "hooks": {},
+                "map_tracked": False,
+            }
 
     def _cancel_shutdown() -> None:
         with shutdown_lock:
@@ -1028,14 +1044,19 @@ def _make_handler(
                         lang_val = str(body.get("lang") or "").strip()
                         ignores_raw = str(body.get("ignores") or "")
                         ignores_list = [p.strip() for p in ignores_raw.split(",") if p.strip()]
-                        install_pre_commit_hook(
+                        refresh_on_move = bool(body.get("refresh_on_move", False))
+                        hook_names = ("pre-commit", *MOVE_HOOKS) if refresh_on_move else ("pre-commit",)
+                        install_hooks(
                             target_dir,
+                            hook_names=hook_names,
                             budget=budget_val if budget_val and budget_val != 10_000 else None,
                             lang=lang_val,
                             extra_ignores=ignores_list or None,
                         )
+                        if not refresh_on_move:
+                            uninstall_hooks(target_dir, hook_names=MOVE_HOOKS)
                     else:
-                        uninstall_pre_commit_hook(target_dir)
+                        uninstall_hooks(target_dir, hook_names=SUPPORTED_HOOKS)
                     self._send_json({"ok": True, **_safe_hook_status(target_dir)})
                 except Exception as exc:  # noqa: BLE001
                     self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
@@ -1073,6 +1094,7 @@ def _make_handler(
                         extra_ignores=extra_ignores,
                         install_hook=bool(body.get("install_hook", True)),
                         add_agent_rule=bool(body.get("add_agent_rule", True)),
+                        refresh_on_move=bool(body.get("refresh_on_move", False)),
                     )
                     self._send_json({"ok": True, **summary, "hook": _safe_hook_status(target_dir)})
                 except Exception as exc:  # noqa: BLE001

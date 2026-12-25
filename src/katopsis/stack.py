@@ -197,7 +197,48 @@ def _read_text(path: Path) -> str:
         return ""
 
 
-def _parse_package_json(path: Path, frameworks: set[str], workspaces: set[str], commands: dict[str, str]) -> None:
+def _detect_js_package_manager(
+    pkg_dir: Path,
+    repo_root: Path | None,
+    data: dict[str, Any],
+) -> str:
+    """Detect JS/TS package manager from lockfiles (package dir, then repo root)."""
+    dirs = [pkg_dir]
+    if repo_root is not None and repo_root != pkg_dir:
+        dirs.append(repo_root)
+    for d in dirs:
+        if (d / "pnpm-lock.yaml").is_file():
+            return "pnpm"
+        if (d / "yarn.lock").is_file():
+            return "yarn"
+        if (d / "bun.lock").is_file() or (d / "bun.lockb").is_file():
+            return "bun"
+        if (d / "package-lock.json").is_file():
+            return "npm"
+    pm_field = str(data.get("packageManager") or "").strip().lower()
+    for pm in ("pnpm", "yarn", "bun"):
+        if pm_field.startswith(f"{pm}@"):
+            return pm
+    return "npm"
+
+
+def _format_js_script_cmd(pm: str, name: str) -> str:
+    if pm == "pnpm":
+        return "pnpm test" if name == "test" else f"pnpm run {name}"
+    if pm == "yarn":
+        return f"yarn {name}"
+    if pm == "bun":
+        return f"bun run {name}"
+    return f"npm run {name}"
+
+
+def _parse_package_json(
+    path: Path,
+    frameworks: set[str],
+    workspaces: set[str],
+    commands: dict[str, str],
+    repo_root: Path | None = None,
+) -> None:
     try:
         data = json.loads(_read_text(path))
     except json.JSONDecodeError:
@@ -225,11 +266,15 @@ def _parse_package_json(path: Path, frameworks: set[str], workspaces: set[str], 
             if isinstance(item, str):
                 workspaces.add(item)
 
+    pm = _detect_js_package_manager(path.parent, repo_root, data)
     scripts = data.get("scripts")
     if isinstance(scripts, dict):
         for name in ("dev", "start", "build", "test", "lint", "typecheck", "format"):
             if name in scripts:
-                commands.setdefault(f"npm run {name}", str(scripts[name]))
+                desc = str(scripts[name])
+                if name == "test" and "error: no test specified" in desc.lower():
+                    continue
+                commands.setdefault(_format_js_script_cmd(pm, name), desc)
 
 
 def _parse_requirements_txt(path: Path, frameworks: set[str]) -> None:
@@ -297,11 +342,14 @@ def _parse_composer_json(path: Path, frameworks: set[str], commands: dict[str, s
         return
     if not isinstance(data, dict):
         return
-    req = data.get("require", {})
-    if isinstance(req, dict):
-        for pkg, label in PHP_FRAMEWORK_MAP.items():
-            if pkg in req:
-                frameworks.add(label)
+    all_deps: dict[str, Any] = {}
+    for section_key in ("require", "require-dev"):
+        section = data.get(section_key, {})
+        if isinstance(section, dict):
+            all_deps.update(section)
+    for pkg, label in PHP_FRAMEWORK_MAP.items():
+        if pkg in all_deps:
+            frameworks.add(label)
     scripts = data.get("scripts", {})
     if isinstance(scripts, dict):
         for k in ("test", "lint", "dev", "build"):
@@ -315,6 +363,20 @@ def _parse_composer_json(path: Path, frameworks: set[str], commands: dict[str, s
                     desc = str(val).strip()
                 if desc:
                     commands.setdefault(f"composer {k}", desc)
+
+    if "composer test" not in commands:
+        pkg_dir = path.parent
+        has_artisan = (pkg_dir / "artisan").is_file()
+        has_phpunit_xml = (pkg_dir / "phpunit.xml").is_file() or (pkg_dir / "phpunit.xml.dist").is_file()
+        has_tests_dir = (pkg_dir / "tests").is_dir()
+        has_pest = "pestphp/pest" in all_deps
+        has_phpunit = "phpunit/phpunit" in all_deps
+        if has_artisan and (has_pest or has_phpunit or has_phpunit_xml or has_tests_dir):
+            commands.setdefault("php artisan test", "Run Laravel test suite")
+        elif has_pest:
+            commands.setdefault("./vendor/bin/pest", "Run Pest test suite")
+        elif has_phpunit_xml or has_phpunit:
+            commands.setdefault("./vendor/bin/phpunit", "Run PHPUnit test suite")
 
 
 def _parse_pubspec_yaml(path: Path, frameworks: set[str], commands: dict[str, str]) -> None:
@@ -356,6 +418,11 @@ _CI_CMD_RE = re.compile(
     r"|npm\s+(?:test|run\s+(?:test|lint|build|typecheck))\b"
     r"|pnpm\s+(?:test|run\s+(?:test|lint|build|typecheck))\b"
     r"|yarn\s+(?:test|lint|build|typecheck)\b"
+    r"|bun\s+(?:test|run\s+(?:test|lint|build|typecheck))\b"
+    r"|(?:npx\s+)?(?:vitest|jest)\b"
+    r"|php\s+artisan\s+test\b"
+    r"|(?:\./)?vendor/bin/(?:pest|phpunit)\b"
+    r"|composer\s+(?:run-script\s+)?test\b"
     r"|cargo\s+(?:test|clippy|build)\b"
     r"|go\s+(?:test|vet|build)\b"
     r"|dotnet\s+(?:test|build)\b"
@@ -489,7 +556,7 @@ def detect_stack(root: Path, files: list[DiscoveredFile]) -> StackInfo:
             depth = f.rel_path.count("/")
             full = Path(f.abs_path)
             if name == "package.json" and depth <= 1:
-                _parse_package_json(full, frameworks, workspaces, commands)
+                _parse_package_json(full, frameworks, workspaces, commands, repo_root=root)
                 if depth == 1:
                     workspaces.add(os.path.dirname(f.rel_path))
             elif name == "pyproject.toml" and depth <= 1:
@@ -523,6 +590,18 @@ def detect_stack(root: Path, files: list[DiscoveredFile]) -> StackInfo:
             and "[tool:pytest]" in _read_text(Path(f.abs_path))
         ):
             commands.setdefault("pytest", "Run Python test suite")
+
+    if (
+        ((root / "phpunit.xml").is_file() or (root / "phpunit.xml.dist").is_file())
+        and not any(
+            k in commands
+            for k in ("composer test", "php artisan test", "./vendor/bin/pest", "./vendor/bin/phpunit")
+        )
+    ):
+        if (root / "artisan").is_file():
+            commands.setdefault("php artisan test", "Run Laravel test suite")
+        else:
+            commands.setdefault("./vendor/bin/phpunit", "Run PHPUnit test suite")
 
     total_code_loc = sum(lang_loc.values()) or 1
     languages = [

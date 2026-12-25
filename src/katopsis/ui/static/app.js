@@ -26,7 +26,7 @@ const state = {
   projectPrefs: {},
   userLocalesDir: "",
   appWindow: false,
-  hook: { is_git_repo: false, installed: false, hook_path: "" },
+  hook: { is_git_repo: false, installed: false, hook_path: "", refresh_on_move: false, map_tracked: false },
   cliCommand: "katopsis",
   agentRulesSnippet: "",
   agentRulesSnippetLocal: "",
@@ -680,19 +680,30 @@ function renderCopyLocalCliOption() {
 function renderHookStatus() {
   const badge = $("hook-badge");
   const btn = $("hook-toggle-btn");
+  const moveCb = $("hook-move-checkbox");
   if (!badge || !btn) return;
-  const h = state.hook || { is_git_repo: false, installed: false };
+  const h = state.hook || { is_git_repo: false, installed: false, refresh_on_move: false };
   if (!h.is_git_repo) {
     badge.className = "hook-badge disabled";
     badge.textContent = t("hook_not_git");
     btn.disabled = true;
     btn.textContent = t("btn_hook_install");
+    if (moveCb) {
+      moveCb.disabled = true;
+      moveCb.checked = false;
+    }
     return;
   }
   btn.disabled = false;
+  if (moveCb) {
+    moveCb.disabled = false;
+    if (h.installed) {
+      moveCb.checked = Boolean(h.refresh_on_move);
+    }
+  }
   if (h.installed) {
     badge.className = "hook-badge active";
-    badge.textContent = t("hook_active");
+    badge.textContent = t(h.refresh_on_move ? "hook_active_move" : "hook_active");
     btn.textContent = t("btn_hook_remove");
   } else {
     badge.className = "hook-badge inactive";
@@ -875,7 +886,11 @@ async function runScan() {
     state.jsonText = payload.json_text;
     state.data = payload.data;
     state.scannedPath = state.data.root_path || path;
-    state.hook = payload.hook || { is_git_repo: false, installed: false, hook_path: "" };
+    state.hook = payload.hook || { is_git_repo: false, installed: false, hook_path: "", refresh_on_move: false, map_tracked: false };
+    const moveCb = $("hook-move-checkbox");
+    if (moveCb) {
+      moveCb.checked = Boolean(state.hook.refresh_on_move);
+    }
     state.selectedNode = "";
 
     if (Array.isArray(payload.recent_paths)) {
@@ -1298,12 +1313,13 @@ async function init() {
     }
   });
 
-  $("hook-toggle-btn").addEventListener("click", async () => {
+  async function applyHookToggle(enable, refreshOnMove) {
     const targetPath = state.scannedPath || $("path-input").value;
     if (!targetPath) return;
     const btn = $("hook-toggle-btn");
-    const enable = !state.hook.installed;
+    const moveCb = $("hook-move-checkbox");
     btn.disabled = true;
+    if (moveCb) moveCb.disabled = true;
     try {
       const res = await fetch("/api/hook-toggle", {
         method: "POST",
@@ -1311,6 +1327,7 @@ async function init() {
         body: JSON.stringify({
           path: targetPath,
           enable,
+          refresh_on_move: Boolean(refreshOnMove),
           budget: Number($("budget-input").value),
           lang: state.lang,
           ignores: $("ignores-input").value,
@@ -1324,14 +1341,35 @@ async function init() {
         is_git_repo: Boolean(data.is_git_repo),
         installed: Boolean(data.installed),
         hook_path: data.hook_path || "",
+        refresh_on_move: Boolean(data.refresh_on_move),
+        map_tracked: Boolean(data.map_tracked),
       };
       renderHookStatus();
-      setStatus(t(state.hook.installed ? "status_hook_enabled" : "status_hook_removed"), "ok");
+      const statusKey = !state.hook.installed
+        ? "status_hook_removed"
+        : state.hook.refresh_on_move
+          ? "status_hooks_enabled_move"
+          : "status_hook_enabled";
+      setStatus(t(statusKey), "ok");
     } catch (err) {
       setStatus(err.message || t("status_save_failed"), "err");
       renderHookStatus();
     }
+  }
+
+  $("hook-toggle-btn").addEventListener("click", async () => {
+    const moveCb = $("hook-move-checkbox");
+    const enable = !state.hook.installed;
+    await applyHookToggle(enable, Boolean(moveCb && moveCb.checked));
   });
+
+  if ($("hook-move-checkbox")) {
+    $("hook-move-checkbox").addEventListener("change", async (e) => {
+      if (state.hook && state.hook.is_git_repo && state.hook.installed) {
+        await applyHookToggle(true, Boolean(e.target.checked));
+      }
+    });
+  }
 
   if ($("copy-agent-rules-btn")) {
     $("copy-agent-rules-btn").addEventListener("click", async () => {
@@ -1371,6 +1409,7 @@ async function init() {
           ignores: $("ignores-input").value,
           include_git: $("git-input").checked,
           install_hook: true,
+          refresh_on_move: Boolean($("hook-move-checkbox") && $("hook-move-checkbox").checked),
           add_agent_rule: true,
         }),
       });

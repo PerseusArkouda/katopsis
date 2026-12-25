@@ -5,7 +5,7 @@ from typing import Any
 
 from katopsis.budget import estimate_tokens
 from katopsis.engine import ScanConfig, scan_codebase
-from katopsis.hooks import install_pre_commit_hook
+from katopsis.hooks import SUPPORTED_HOOKS, install_hooks
 from katopsis.renderer import render_markdown
 
 AGENT_INSTRUCTION_CANDIDATES: tuple[str, ...] = (
@@ -90,8 +90,9 @@ def init_project(
     add_agent_rule: bool = True,
     executable: str | None = None,
     use_cache: bool = True,
+    refresh_on_move: bool = False,
 ) -> dict[str, Any]:
-    """One-step onboarding: generate map, install pre-commit hook, and add agent rule."""
+    """One-step onboarding: generate map, install Git hooks, and add agent rule."""
     resolved = root.resolve()
     if not resolved.is_dir():
         raise FileNotFoundError(f"Directory not found: {resolved}")
@@ -115,17 +116,22 @@ def init_project(
 
     hook_status = "skipped"
     hook_path = ""
+    hooks_installed: list[str] = []
     if install_hook:
         try:
-            hp, hs = install_pre_commit_hook(
+            hook_names = SUPPORTED_HOOKS if refresh_on_move else ("pre-commit",)
+            results = install_hooks(
                 resolved,
+                hook_names=hook_names,
                 executable=executable,
                 budget=budget_tokens if budget_tokens != 10_000 else None,
                 lang=lang,
                 extra_ignores=sorted(ignores) if ignores else None,
             )
+            hp, hs = results["pre-commit"]
             hook_status = hs
             hook_path = str(hp)
+            hooks_installed = list(results.keys())
         except RuntimeError:
             hook_status = "not_git_repo"
 
@@ -147,6 +153,7 @@ def init_project(
         "estimated_tokens": estimate_tokens(md),
         "hook_status": hook_status,
         "hook_path": hook_path,
+        "hooks_installed": hooks_installed,
         "rule_file": rule_file,
         "rule_status": rule_status,
     }

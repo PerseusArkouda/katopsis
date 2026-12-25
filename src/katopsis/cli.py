@@ -53,6 +53,19 @@ def _add_common_scan_args(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _resolve_relative_output(root: Path, output: str) -> str:
+    """Return normalized POSIX path relative to root if output falls inside root."""
+    if not output:
+        return ""
+    out_path = Path(output)
+    if not out_path.is_absolute():
+        out_path = root / out_path
+    try:
+        return out_path.resolve().relative_to(root.resolve()).as_posix().lstrip("./")
+    except ValueError:
+        return ""
+
+
 def _cmd_scan(args: argparse.Namespace) -> int:
     root = Path(args.path).resolve()
     if args.workspaces:
@@ -77,6 +90,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             print(f"  - {ws['map_path']} ({ws['files']} files, {ws['loc']:,} LOC, ~{ws['tokens']:,} tokens)")
         return 0
 
+    out_rel = _resolve_relative_output(root, args.output) if (args.output and not args.stdout) else ""
     config = ScanConfig(
         root=root,
         budget_tokens=args.budget,
@@ -86,6 +100,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         use_cache=not args.no_cache,
         focus=args.focus,
         focus_hops=args.hops,
+        exclude_rel_paths={out_rel} if out_rel else set(),
     )
     cmap = scan_codebase(config)
     content = render_json(cmap) if args.format == "json" else render_markdown(cmap)
@@ -119,14 +134,19 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
 def _fast_stale_check(root: Path, map_path: Path) -> tuple[bool, str] | None:
     """Fast stale check comparing embedded Git HEAD SHA and working tree status."""
-    import re
     import subprocess
 
+    from katopsis.git_info import is_excluded_status_line
+    from katopsis.renderer import parse_git_header
+
+    out_rel = _resolve_relative_output(root, str(map_path))
+    excluded_paths = {out_rel} if out_rel else None
+
     actual = map_path.read_text(encoding="utf-8", errors="replace")
-    match = re.search(r"-\s+\*\*Git:\*\*\s+branch\s+`[^`]*`\s+@\s+`([0-9a-f]+)`", actual)
-    if not match:
+    parsed = parse_git_header(actual)
+    if parsed is None:
         return None
-    embedded_sha = match.group(1)
+    embedded_sha, embedded_is_dirty = parsed
 
     try:
         head_proc = subprocess.run(
@@ -161,7 +181,7 @@ def _fast_stale_check(root: Path, map_path: Path) -> tuple[bool, str] | None:
     changes = [
         line.rstrip()
         for line in (status_proc.stdout or "").splitlines()
-        if line.strip() and "AI_CODEBASE_MAP.md" not in line
+        if line.strip() and not is_excluded_status_line(line.rstrip(), excluded_paths, root=root)
     ]
     if changes:
         return (
@@ -169,6 +189,15 @@ def _fast_stale_check(root: Path, map_path: Path) -> tuple[bool, str] | None:
             (
                 f"STALE: working tree has {len(changes)} uncommitted change(s) since {embedded_sha}. "
                 f"Run 'katopsis scan' to update {map_path}."
+            ),
+        )
+
+    if embedded_is_dirty:
+        return (
+            False,
+            (
+                f"STALE: map was generated from a dirty working tree (base {embedded_sha}), "
+                f"but working tree is now clean. Run 'katopsis scan' to update {map_path}."
             ),
         )
 
@@ -193,6 +222,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
             print(msg, file=stream)
             return 0 if ok else 1
 
+    out_rel = _resolve_relative_output(root, args.output)
     config = ScanConfig(
         root=root,
         budget_tokens=args.budget,
@@ -202,6 +232,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
         use_cache=not args.no_cache,
         focus=args.focus,
         focus_hops=args.hops,
+        exclude_rel_paths={out_rel} if out_rel else set(),
     )
     cmap = scan_codebase(config)
     expected = render_markdown(cmap)
@@ -348,6 +379,7 @@ def _cmd_init(args: argparse.Namespace) -> int:
             add_agent_rule=not args.no_rule,
             executable=args.binary or None,
             use_cache=not args.no_cache,
+            refresh_on_move=args.refresh_on_move,
         )
     except (FileNotFoundError, PermissionError, RuntimeError, OSError) as exc:
         print(str(exc), file=sys.stderr)
@@ -370,35 +402,62 @@ def _cmd_init(args: argparse.Namespace) -> int:
 
 def _cmd_hook(args: argparse.Namespace) -> int:
     from katopsis.hooks import (
-        get_hook_status,
-        install_pre_commit_hook,
-        uninstall_pre_commit_hook,
+        MOVE_HOOKS,
+        SUPPORTED_HOOKS,
+        find_git_hooks_dir,
+        get_hooks_status,
+        install_hooks,
+        is_map_tracked,
+        uninstall_hooks,
     )
 
     action = args.hook_action
     target = Path(args.path).resolve()
     try:
         if action == "install":
-            hook_path, status = install_pre_commit_hook(
+            hook_names = SUPPORTED_HOOKS if args.refresh_on_move else ("pre-commit",)
+            results = install_hooks(
                 target,
+                hook_names=hook_names,
                 executable=args.binary or None,
                 budget=args.budget,
                 lang=args.lang,
                 extra_ignores=list(args.ignore or []),
             )
-            print(f"{status.capitalize()} Katopsis pre-commit hook at {hook_path}")
+            for name, (hook_path, status) in results.items():
+                print(f"{status.capitalize()} Katopsis {name} hook at {hook_path}")
+            if args.refresh_on_move and is_map_tracked(target):
+                print(
+                    "Note: AI_CODEBASE_MAP.md is tracked in Git, so post-checkout/post-merge "
+                    "hooks will auto-skip to avoid dirtying the working tree."
+                )
             return 0
         if action == "uninstall":
-            hook_path, removed = uninstall_pre_commit_hook(target)
-            if removed:
-                print(f"Removed Katopsis pre-commit hook from {hook_path}")
-            else:
-                print(f"No Katopsis pre-commit hook found at {hook_path}")
+            hook_names = MOVE_HOOKS if args.move_only else SUPPORTED_HOOKS
+            results = uninstall_hooks(target, hook_names=hook_names)
+            removed_any = False
+            for name, (hook_path, removed) in results.items():
+                if removed:
+                    removed_any = True
+                    print(f"Removed Katopsis {name} hook from {hook_path}")
+            if not removed_any:
+                hooks_dir = find_git_hooks_dir(target)
+                if args.move_only:
+                    print(f"No Katopsis post-checkout/post-merge hooks found in {hooks_dir}")
+                else:
+                    print(f"No Katopsis pre-commit hook found at {hooks_dir / 'pre-commit'}")
             return 0
         if action == "status":
-            hook_path, installed = get_hook_status(target)
-            state = "installed" if installed else "not installed"
-            print(f"Katopsis pre-commit hook is {state} ({hook_path})")
+            st = get_hooks_status(target)
+            for name in SUPPORTED_HOOKS:
+                info = st["hooks"][name]
+                state = "installed" if info["installed"] else "not installed"
+                print(f"Katopsis {name} hook is {state} ({info['path']})")
+            if (st["post_checkout"] or st["post_merge"]) and st["map_tracked"]:
+                print(
+                    "Note: AI_CODEBASE_MAP.md is tracked in Git; move hooks auto-skip "
+                    "until it is untracked/gitignored."
+                )
             return 0
     except (RuntimeError, OSError) as exc:
         print(str(exc), file=sys.stderr)
@@ -440,6 +499,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--binary",
         default="",
         help="Explicit path to katopsis binary for the installed Git hook",
+    )
+    init_p.add_argument(
+        "--refresh-on-move",
+        action="store_true",
+        help="Also install post-checkout and post-merge Git hooks",
     )
     init_p.set_defaults(func=_cmd_init)
 
@@ -487,13 +551,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     hook_p = sub.add_parser(
         "hook",
-        help="Install, inspect, or remove the Katopsis Git pre-commit hook",
+        help="Install, inspect, or remove Katopsis Git hooks",
     )
     hook_sub = hook_p.add_subparsers(dest="hook_action")
 
     hook_install_p = hook_sub.add_parser(
         "install",
-        help="Install or update the Git pre-commit hook to keep AI_CODEBASE_MAP.md fresh",
+        help="Install or update Git hooks to keep AI_CODEBASE_MAP.md fresh",
     )
     hook_install_p.add_argument("path", nargs="?", default=".", help="Target Git repository directory (default: .)")
     hook_install_p.add_argument(
@@ -518,16 +582,26 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="Additional glob pattern to ignore (repeatable)",
     )
+    hook_install_p.add_argument(
+        "--refresh-on-move",
+        action="store_true",
+        help="Also install post-checkout and post-merge hooks (auto-skips tracked AI_CODEBASE_MAP.md)",
+    )
 
     hook_uninstall_p = hook_sub.add_parser(
         "uninstall",
-        help="Remove the Katopsis block from the Git pre-commit hook",
+        help="Remove Katopsis blocks from Git hooks",
     )
     hook_uninstall_p.add_argument("path", nargs="?", default=".", help="Target Git repository directory (default: .)")
+    hook_uninstall_p.add_argument(
+        "--move-only",
+        action="store_true",
+        help="Remove only post-checkout and post-merge hooks, keeping pre-commit",
+    )
 
     hook_status_p = hook_sub.add_parser(
         "status",
-        help="Check whether the Katopsis Git pre-commit hook is installed",
+        help="Check which Katopsis Git hooks are installed",
     )
     hook_status_p.add_argument("path", nargs="?", default=".", help="Target Git repository directory (default: .)")
 

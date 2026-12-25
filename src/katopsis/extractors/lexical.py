@@ -16,7 +16,7 @@ _JS_IMPORT_RE = re.compile(
     re.MULTILINE,
 )
 _JS_EXPORT_FN_RE = re.compile(
-    r"^[ \t]*export\s+(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*(\([^)]*\))",
+    r"^[ \t]*export\s+(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*(?:<(?:[^<>{};]|<[^<>{};]*>)*>)?\s*(\([^)]*\))",
     re.MULTILINE,
 )
 _JS_EXPORT_CLASS_RE = re.compile(
@@ -92,7 +92,7 @@ _CS_ROUTE_RE = re.compile(
 # --- PHP ---
 _PHP_USE_RE = re.compile(r"^[ \t]*use\s+([A-Za-z0-9_\\]+)", re.MULTILINE)
 _PHP_TYPE_RE = re.compile(
-    r"^[ \t]*(?:abstract\s+|final\s+)?(class|interface|trait|enum)\s+([A-Za-z_]\w*)",
+    r"^[ \t]*(?:(?:abstract|final|readonly)\s+)*(class|interface|trait|enum)\s+([A-Za-z_]\w*)",
     re.MULTILINE,
 )
 _PHP_FN_RE = re.compile(

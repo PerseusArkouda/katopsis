@@ -1,10 +1,63 @@
 from __future__ import annotations
 
+import os
 import subprocess
 from collections import Counter
 from pathlib import Path
 
 from katopsis.models import GitCommit, GitContext
+
+
+def _normalize_rel_set(paths: set[str] | None) -> set[str]:
+    return {p.replace("\\", "/").lstrip("./") for p in (paths or set()) if p}
+
+
+def is_excluded_status_line(
+    status_line: str,
+    excluded_rel_paths: set[str] | None = None,
+    prefix: str = "",
+    root: Path | None = None,
+) -> bool:
+    """Return True if a `git status --short` line refers only to excluded map paths."""
+    excluded = _normalize_rel_set(excluded_rel_paths)
+    raw = status_line[3:].strip() if len(status_line) > 3 else status_line.strip()
+    if not raw:
+        return True
+    parts = raw.split(" -> ")
+    norm_prefix = prefix.replace("\\", "/")
+    extracted: list[str] = []
+    for part in parts:
+        cleaned = part.strip().strip('"').replace("\\", "/").lstrip("./")
+        if norm_prefix and cleaned.startswith(norm_prefix):
+            cleaned = cleaned[len(norm_prefix) :]
+        if cleaned:
+            extracted.append(cleaned)
+    if not extracted:
+        return True
+    for p in extracted:
+        if os.path.basename(p) == "AI_CODEBASE_MAP.md" or p in excluded:
+            continue
+        if status_line.startswith("?? ") and p.endswith("/") and root is not None and excluded:
+            dir_prefix = p
+            if any(ex.startswith(dir_prefix) for ex in excluded):
+                untracked_out = _run_git(
+                    root,
+                    ["ls-files", "--others", "--exclude-standard", "--", p],
+                    timeout=5,
+                )
+                if untracked_out is not None:
+                    entries = [
+                        line.strip().replace("\\", "/").lstrip("./")
+                        for line in untracked_out.splitlines()
+                        if line.strip()
+                    ]
+                    if entries and all(
+                        os.path.basename(e) == "AI_CODEBASE_MAP.md" or e in excluded
+                        for e in entries
+                    ):
+                        continue
+        return False
+    return True
 
 
 def _run_git(root: Path, args: list[str], timeout: int = 10) -> str | None:
@@ -31,9 +84,11 @@ def collect_git_context(
     recent_limit: int = 8,
     churn_commits: int = 50,
     top_churn: int = 8,
+    exclude_rel_paths: set[str] | None = None,
 ) -> GitContext:
     """Collect deterministic git state: branch, HEAD, dirty files, recent commits, churn."""
     root = root.resolve()
+    excluded = _normalize_rel_set(exclude_rel_paths)
     check = _run_git(root, ["rev-parse", "--is-inside-work-tree"])
     if not check or check.strip() != "true":
         return GitContext(is_git_repo=False)
@@ -55,7 +110,7 @@ def collect_git_context(
     if status_out:
         for line in status_out.splitlines():
             cleaned = line.rstrip()
-            if cleaned and "AI_CODEBASE_MAP.md" not in cleaned:
+            if cleaned and not is_excluded_status_line(cleaned, excluded, prefix=prefix, root=root):
                 uncommitted.append(cleaned)
     uncommitted.sort()
 
@@ -84,7 +139,11 @@ def collect_git_context(
                 if not rel.startswith(prefix):
                     continue
                 rel = rel[len(prefix) :]
-            if rel and rel != "AI_CODEBASE_MAP.md":
+            if (
+                rel
+                and os.path.basename(rel) != "AI_CODEBASE_MAP.md"
+                and rel not in excluded
+            ):
                 churn_counter[rel] += 1
 
     # Deterministic tie-breaking: count desc, then path asc
@@ -99,6 +158,7 @@ def collect_git_context(
         head_sha=head_sha,
         is_dirty=bool(uncommitted),
         uncommitted_changes=uncommitted[:30],
+        uncommitted_count=len(uncommitted),
         recent_commits=commits,
         churn_hotspots=hotspots,
     )

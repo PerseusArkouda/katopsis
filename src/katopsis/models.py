@@ -80,8 +80,24 @@ class GitContext:
     head_sha: str = ""
     is_dirty: bool = False
     uncommitted_changes: list[str] = field(default_factory=list)
+    uncommitted_count: int = 0
     recent_commits: list[GitCommit] = field(default_factory=list)
     churn_hotspots: list[tuple[str, int]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.uncommitted_count = max(self.uncommitted_count, len(self.uncommitted_changes))
+
+    def to_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data["dirty"] = self.is_dirty
+        data["base_commit"] = self.head_sha
+        data["exact_commit_match"] = bool(
+            self.is_git_repo
+            and self.head_sha
+            and self.head_sha != "(unborn)"
+            and not self.is_dirty
+        )
+        return data
 
 
 @dataclass
@@ -128,4 +144,6 @@ class CodebaseMap:
     data_models: list[DataModelInfo] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        data["git"] = self.git.to_dict()
+        return data

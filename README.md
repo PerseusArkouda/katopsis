@@ -121,20 +121,22 @@ katopsis diff . --base main     # Changed files + upstream blast radius
 katopsis check . --fast         # Exit 1 on drift (CI / pre-commit)
 
 katopsis hook install .         # Auto-update map before every commit (status / uninstall)
+katopsis hook install . --refresh-on-move  # Also refresh on branch checkout / merge (skips tracked maps)
+katopsis hook uninstall . --move-only      # Remove only post-checkout / post-merge hooks
 katopsis update                 # Opt-in release check (--apply to upgrade)
 ```
 
-See the **[User Guide](docs/USER_GUIDE.md)** for a full walkthrough, or run `katopsis help <command>`. Focus slices default to `4,500` tokens with exact-first symbol/file/route matching (override with `--budget`), and `--format json` prints to `stdout` unless `--output` is passed.
+See the **[User Guide](docs/USER_GUIDE.md)** for a full walkthrough, or run `katopsis help <command>`. Focus slices default to `4,500` tokens with exact-first symbol/file/route matching and route prioritization (override with `--budget`), and `--format json` prints to `stdout` unless `--output` is passed. Custom `--output` paths inside the repo are excluded automatically from discovery, git dirty checks, and `check`.
 
 ### Keep It Fresh Automatically
 
 - **Agent Routing Hint** (`katopsis init .` or UI **Copy Agent Rules**): adds a compact, portable (`katopsis`) routing hint telling agents to read `AI_CODEBASE_MAP.md` once when orienting, skip it for known-file edits (and not reload it per turn or in subagents), use `katopsis scan . --focus <term> --hops 2 --stdout` (or `katopsis scan . --workspaces` for monorepos), `diff`, `check`, and `scan` (if no git hook).
-- **Git Hook:** `katopsis hook install .` (supports `--binary`, `--lang`, `--budget`, `--ignore`, LF line endings, preserves existing hooks). It refreshes the map only *on commit*; avoid adding prompt or subagent hooks that reload the map on every turn.
+- **Git Hook:** `katopsis hook install .` (supports `--binary`, `--lang`, `--budget`, `--ignore`, LF line endings, preserves existing hooks, and supports `KATOPSIS_SKIP_HOOK=1`). Add `--refresh-on-move` (or enable the UI checkbox) to also install opt-in `post-checkout` (branch switches only, `$3 == 1`) and `post-merge` hooks, which auto-skip whenever `AI_CODEBASE_MAP.md` is tracked in Git so checkouts and merges never dirty your working tree. Remove only those move hooks with `katopsis hook uninstall . --move-only`. It refreshes the map only on Git events; avoid adding prompt or subagent hooks that reload the map on every turn.
 - **`pre-commit` framework:**
   ```yaml
   repos:
     - repo: https://github.com/PerseusArkouda/katopsis
-      rev: v0.8.2
+      rev: v0.8.3
       hooks:
         - id: katopsis-scan   # or katopsis-check
   ```
@@ -150,10 +152,10 @@ Built-in: **English (`en`)**, **Greek (`el`)**, and **French (`fr`)**. Open **Gu
 
 | Section | Contents |
 | :--- | :--- |
-| **1. Snapshot & Ground Rules** | Git status/SHA, LOC scale, detail tier, `Agent Usage` line, optional language directive, links to human rules. |
-| **2. Tech Stack & Commands** | Languages, frameworks, workspaces, manifests, verified commands. |
-| **3. Directory Topology** | Path-compressed, role-annotated tree under token budget. |
-| **4. Entry Points, Routes & Schemas** | Entry points, HTTP routes (`file:line`), data models/schemas, ranked exported symbols. |
+| **1. Snapshot & Ground Rules** | Git status/SHA (`branch <name> - dirty (N uncommitted changes; base <sha>)` when dirty; JSON adds `dirty`, `base_commit`, `exact_commit_match`, `uncommitted_count`), LOC scale, detail tier, `Agent Usage` line, optional language directive, links to human rules. |
+| **2. Tech Stack & Commands** | Languages, frameworks, workspaces, manifests, auto-detected commands (lockfile-aware JS/TS + Laravel/Pest/PHPUnit). |
+| **3. Directory Topology** | Path-compressed, role-annotated tree under token budget (safe Laravel/JS clutter ignores). |
+| **4. Entry Points, Routes & Schemas** | Entry points, HTTP routes (`file:line`, `(showing N of M)` + per-file omitted breakdown when truncated), data models/schemas, ranked exported symbols. |
 | **5. Dependency Hubs & Watchouts** | Production-only hubs with `imports:` / `used by:` edges, layer flow, cycles, oversized/orphan files. |
 | **6. Recent Git Context** | Dirty files, recent commits, churn hotspots (2+ touches). |
 

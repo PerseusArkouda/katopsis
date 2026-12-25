@@ -17,6 +17,26 @@ from katopsis.discovery import is_auxiliary_path
 from katopsis.models import CodebaseMap, FileRecord
 
 _VERSIONED_SIBLING_RE = re.compile(r"^(.+?)[-_.]v(\d+)(\.[^./]+)$", re.IGNORECASE)
+_GIT_HEADER_DIRTY_RE = re.compile(
+    r"^-\s+\*\*Git:\*\*\s+branch\s+`[^`]*`\s+(?:-|—|\|)\s+dirty\b[^\n]*?\bbase\s+`([0-9a-f]+)`",
+    re.MULTILINE,
+)
+_GIT_HEADER_CLEAN_OR_LEGACY_RE = re.compile(
+    r"^-\s+\*\*Git:\*\*\s+branch\s+`[^`]*`\s+@\s+`([0-9a-f]+)`(?:\s+\(([^)]*)\))?",
+    re.MULTILINE,
+)
+
+
+def parse_git_header(markdown: str) -> tuple[str, bool] | None:
+    """Parse (sha, is_dirty) from Section 1 Git line, supporting new and legacy formats."""
+    m_dirty = _GIT_HEADER_DIRTY_RE.search(markdown)
+    if m_dirty:
+        return m_dirty.group(1), True
+    m_clean = _GIT_HEADER_CLEAN_OR_LEGACY_RE.search(markdown)
+    if m_clean:
+        state = (m_clean.group(2) or "").strip().lower()
+        return m_clean.group(1), state.startswith("dirty")
+    return None
 
 
 def _collapse_versioned_symbol_files(
@@ -252,8 +272,16 @@ def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
     snap_lines = ["## 1. Snapshot & Ground Rules"]
     if cmap.git.is_git_repo:
         branch = cmap.git.branch or "(unborn)"
-        state = f"dirty ({len(cmap.git.uncommitted_changes)} changes)" if cmap.git.is_dirty else "clean"
-        snap_lines.append(f"- **Git:** branch `{branch}` @ `{cmap.git.head_sha}` ({state})")
+        if cmap.git.is_dirty:
+            change_count = max(cmap.git.uncommitted_count, len(cmap.git.uncommitted_changes))
+            if change_count > 0:
+                unit = "uncommitted change" if change_count == 1 else "uncommitted changes"
+                dirty_detail = f"{change_count} {unit}; base `{cmap.git.head_sha}`"
+            else:
+                dirty_detail = f"uncommitted changes; base `{cmap.git.head_sha}`"
+            snap_lines.append(f"- **Git:** branch `{branch}` - dirty ({dirty_detail})")
+        else:
+            snap_lines.append(f"- **Git:** branch `{branch}` @ `{cmap.git.head_sha}` (clean)")
     else:
         snap_lines.append("- **Git:** not a git repository")
     snap_lines.append(
@@ -354,12 +382,29 @@ def _render_with_plan(cmap: CodebaseMap, plan: BudgetPlan) -> str:
         api_lines.append(f"- **Entry Points:** {eps}")
 
     if cmap.routes:
-        api_lines.append("- **Detected Routes / Endpoints:**")
-        for r in cmap.routes[: plan.max_routes]:
+        total_routes = len(cmap.routes)
+        shown_routes = cmap.routes[: plan.max_routes]
+        omitted_routes = cmap.routes[plan.max_routes :]
+        if omitted_routes:
+            api_lines.append(
+                f"- **Detected Routes / Endpoints (showing {len(shown_routes)} of {total_routes}):**"
+            )
+        else:
+            api_lines.append("- **Detected Routes / Endpoints:**")
+        for r in shown_routes:
             handler = f" ({r.handler})" if r.handler and r.handler != r.method else ""
             api_lines.append(f"  - `{r.method} {r.path}` -> `{r.file}:{r.line}`{handler}")
-        if len(cmap.routes) > plan.max_routes:
-            api_lines.append(f"  - *(+{len(cmap.routes) - plan.max_routes} more routes omitted)*")
+        if omitted_routes:
+            by_file = Counter(r.file for r in omitted_routes)
+            ranked_omitted = sorted(by_file.items(), key=lambda kv: (-kv[1], kv[0]))
+            top_files = ranked_omitted[:5]
+            summary = ", ".join(f"`{path}` ({cnt})" for path, cnt in top_files)
+            extra_files = len(ranked_omitted) - len(top_files)
+            if extra_files > 0:
+                summary += f", +{extra_files} more"
+            api_lines.append(
+                f"  - *(+{len(omitted_routes)} more routes omitted: {summary}; use `--focus <term>` or `--budget`)*"
+            )
 
     if cmap.data_models:
         max_models = max(8, plan.max_routes // 2)

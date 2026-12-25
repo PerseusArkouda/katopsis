@@ -135,6 +135,7 @@ def slice_codebase_map(
     label: str,
     hops: int = 1,
     max_files: int | None = None,
+    prioritize_query: str = "",
 ) -> CodebaseMap:
     """Slice a CodebaseMap deterministically to seed files plus their N-hop neighborhood."""
     seed_set = sorted(set(seeds))
@@ -178,6 +179,24 @@ def slice_codebase_map(
     sliced_hubs = [p for p in cmap.hub_files if p in included]
     sliced_entrypoints = [p for p in cmap.entrypoints if p in included]
     sliced_routes = [r for r in cmap.routes if r.file in included]
+    if prioritize_query.strip():
+        terms = [t.strip().lower() for t in prioritize_query.split(",") if t.strip()]
+        if terms:
+            def _route_rank(r) -> tuple[int, str, int, str, str]:
+                path_l = r.path.lower()
+                handler_l = r.handler.lower()
+                file_l = r.file.lower()
+                if any(path_l == t or path_l.lstrip("/") == t for t in terms):
+                    tier = 0
+                elif any(t in path_l or t in handler_l for t in terms):
+                    tier = 1
+                elif any(t in file_l for t in terms):
+                    tier = 2
+                else:
+                    tier = 3
+                return (tier, r.file, r.line, r.method, r.path)
+
+            sliced_routes.sort(key=_route_rank)
     sliced_models = [m for m in cmap.data_models if m.file in included]
 
     excluded_layer_paths = {

@@ -142,7 +142,11 @@
             <span id="hook-badge" class="hook-badge inactive">Git Hook: Off</span>
             <button id="hook-toggle-btn" type="button" class="btn secondary compact" data-i18n="btn_hook_install">Enable Hook</button>
           </div>
-          <p class="hint automation-hint" data-i18n="hook_hint">Updates AI_CODEBASE_MAP.md on commit only (preserves existing hooks and respects .gitignore). Avoid prompt/subagent hooks that reload the map every turn.</p>
+          <label id="hook-move-wrap" class="checkbox-row" style="margin-top:6px;font-size:11.5px;color:var(--muted);">
+            <input id="hook-move-checkbox" type="checkbox" />
+            <span data-i18n="lbl_hook_refresh_on_move" data-i18n-title="lbl_hook_refresh_on_move_title" title="Also install post-checkout and post-merge hooks (automatically skipped when AI_CODEBASE_MAP.md is tracked in Git; bypass anytime with KATOPSIS_SKIP_HOOK=1)">Also refresh on checkout / merge</span>
+          </label>
+          <p class="hint automation-hint" data-i18n="hook_hint">Updates AI_CODEBASE_MAP.md on commit (and optionally on checkout/merge when untracked or gitignored; preserves existing hooks, skips tracked maps on move, and supports KATOPSIS_SKIP_HOOK=1). Avoid prompt/subagent hooks that reload the map every turn.</p>
           <button id="init-btn" type="button" class="btn primary full compact" style="margin-top:8px;" data-i18n="btn_auto_setup" data-i18n-title="btn_auto_setup_title" title="Save AI_CODEBASE_MAP.md, enable the pre-commit hook, and add the Katopsis routing hint to AGENTS.md / CLAUDE.md">
             1-Click Auto-Setup
           </button>
@@ -520,7 +524,7 @@ katopsis hook install .
 # Or via the pre-commit framework (.pre-commit-config.yaml)
 repos:
   - repo: https://github.com/PerseusArkouda/katopsis
-    rev: v0.8.2
+    rev: v0.8.3
     hooks:
       - id: katopsis-scan</pre>
           </article>

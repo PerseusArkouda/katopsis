@@ -103,9 +103,13 @@ katopsis scan . --lang el      # Include AI response language directive
 katopsis check .               # Verify map is up to date (CI / pre-commit)
 katopsis check . --fast        # Instant stale check via Git HEAD & status
 katopsis hook install .        # Auto-update map before every commit
-katopsis hook uninstall .      # Remove Katopsis pre-commit hook
+katopsis hook install . --refresh-on-move  # Also refresh on branch checkout / merge
+katopsis hook uninstall . --move-only      # Remove only post-checkout / post-merge hooks
+katopsis hook uninstall .      # Remove Katopsis blocks from Git hooks
 katopsis update                # Opt-in check for newer releases on GitHub
 ```
+
+When a working tree has uncommitted changes, Section 1 marks it unambiguously as `branch <name> - dirty (N uncommitted changes; base <sha>)` (never `@ <sha>`), and `--format json` includes backwards-compatible `git` fields: `dirty`, `base_commit`, `exact_commit_match`, and `uncommitted_count`. Custom `--output <path>` files inside the repo are excluded from discovery, Git status/churn, and `check` automatically (including collapsed untracked directories). Safe framework clutter ignores skip Laravel runtime caches (`bootstrap/cache/`, `storage/framework/`, `storage/logs/`, `storage/debugbar/`, root `storage/` when `artisan` exists, `_ide_helper*.php`, `.phpstorm.meta.php`) and generated JS/TS artifacts (`next-env.d.ts`, `auto-imports.d.ts`, `components.d.ts`, `.vite/`, `.parcel-cache/`, `storybook-static/`, `.astro/`, `*.min.mjs`, `*.min.cjs`, `*.chunk.js`) without hiding `src/storage/` or hand-written `*.d.ts`. Truncated route lists show `(showing N of M)` with a per-file omitted breakdown and `--focus <term>` / `--budget` hint, and Section 2 auto-detects JS/TS package manager prefixes (`pnpm`, `yarn`, `bun`, `npm`) while skipping npm's `"Error: no test specified"` placeholder as well as Laravel/Pest/PHPUnit test commands.
 
 ---
 
@@ -122,16 +126,18 @@ You never have to remember to open the UI or re-scan manually. Because scans are
   - Changes / drift: `katopsis diff . --stdout` | `katopsis check .`.
   - Refresh before committing (if no git hook): `katopsis scan .`.
   ```
-- **Built-in Git `pre-commit` hook (1 command):**
+- **Built-in Git hooks (`pre-commit` + optional checkout/merge):**
   ```bash
   katopsis hook install .
+  # Optional: also refresh on branch checkout ($3 == 1) and merge
+  katopsis hook install . --refresh-on-move
   ```
-  Works with both `pip install` and standalone `katopsis.exe` (use `--binary /path/to/katopsis.exe` to pin a specific binary path). It updates the map only *on commit*, keeps existing hooks intact, uses LF line endings, only stages `AI_CODEBASE_MAP.md` when not in `.gitignore`, and can be removed anytime with `katopsis hook uninstall .`. Avoid adding prompt or subagent hooks that reload `AI_CODEBASE_MAP.md` on every turn.
+  Works with both `pip install` and standalone `katopsis.exe` (use `--binary /path/to/katopsis.exe` to pin a specific binary path). It keeps existing hooks intact, uses LF line endings, supports `KATOPSIS_SKIP_HOOK=1` to bypass hook execution anytime, and only stages `AI_CODEBASE_MAP.md` on commit when not in `.gitignore`. When `--refresh-on-move` (or the UI checkbox "Also refresh on checkout / merge") is enabled, `post-checkout` skips file checkouts (`git checkout -- <file>`) and both move hooks automatically skip whenever `AI_CODEBASE_MAP.md` is tracked in Git so checkouts and merges never dirty your working tree. Remove only the move hooks with `katopsis hook uninstall . --move-only`, or remove all Katopsis blocks with `katopsis hook uninstall .`. Avoid adding prompt or subagent hooks that reload `AI_CODEBASE_MAP.md` on every turn.
 - **`pre-commit` framework** (`.pre-commit-config.yaml`):
   ```yaml
   repos:
     - repo: https://github.com/PerseusArkouda/katopsis
-      rev: v0.8.2
+      rev: v0.8.3
       hooks:
         - id: katopsis-scan   # or katopsis-check
   ```

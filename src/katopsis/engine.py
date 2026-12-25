@@ -49,6 +49,7 @@ class ScanConfig:
     use_cache: bool = True
     focus: str = ""
     focus_hops: int = 1
+    exclude_rel_paths: set[str] = field(default_factory=set)
 
 
 def scan_codebase(config: ScanConfig) -> CodebaseMap:
@@ -65,8 +66,13 @@ def scan_codebase(config: ScanConfig) -> CodebaseMap:
         max_file_size=config.max_file_size,
         extra_ignores=config.extra_ignores,
         cache_entries=cache_entries if config.use_cache else None,
+        exclude_rel_paths=config.exclude_rel_paths,
     )
-    git_ctx = collect_git_context(root) if config.include_git else GitContext(is_git_repo=False)
+    git_ctx = (
+        collect_git_context(root, exclude_rel_paths=config.exclude_rel_paths)
+        if config.include_git
+        else GitContext(is_git_repo=False)
+    )
 
     # Stage 2: Stack, workspaces, commands & instruction files
     stack = detect_stack(root, discovered)
@@ -180,5 +186,6 @@ def scan_codebase(config: ScanConfig) -> CodebaseMap:
             label=focus_query,
             hops=config.focus_hops,
             max_files=max_focus_files,
+            prioritize_query=focus_query,
         )
     return cmap
